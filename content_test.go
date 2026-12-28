@@ -47,7 +47,7 @@ func TestExtractExerciseCasesAllLessons(t *testing.T) {
 			}
 		}
 	}
-	if exCount != 5 {
-		t.Fatalf("expected 5 exercises, got %d", exCount)
+	if exCount != 12 {
+		t.Fatalf("expected 12 exercises, got %d", exCount)
 	}
 }

@@ -1,0 +1,48 @@
+[
+  {
+    "id": "q1",
+    "type": "choice",
+    "prompt": "准备投递华为计算产品线 CANN 算子岗及 AI 芯片算子岗，以下哪种备战策略最符合真实筛选标准？",
+    "options": [
+      "把社招 JD 里的 5 年全栈要求全部背熟，同时按互联网后端路线重点刷 MySQL、Redis 和微服务",
+      "用 AI 生成复杂算子代码直接放进简历，面试时重点强调竞赛获奖名次",
+      "夯实 C/C++ 与算法机考底座，吃透达芬奇架构与 Tiling/同步/精度账本，并沉淀 1–2 个带基线、msprof 瓶颈归因与精度对拍的可复现项目",
+      "只学习旧版 TBE 算子开发教程，跳过 Ascend C、CATLASS 和开源算子仓源码"
+    ],
+    "answer": "C",
+    "explain": "计算产品线与芯片厂算子岗是离硬件最近的软件开发：机考和 C++ 是硬门槛，硬件感知（存储/流水/对齐/Roofline）与可复现调优闭环是核心区分度。靠 AI 生成但讲不清原理在二连追问下必崩，旧版 TBE 也已全面让位于 Ascend C + CANN 8.x/9.x 开源体系。"
+  },
+  {
+    "id": "q2",
+    "type": "choice",
+    "prompt": "按“新手 → 进阶 → 专家”精读 CANN 开源代码仓，以下哪条顺序与仓库定位对应最合理？",
+    "options": [
+      "先读 cann/catlass 白盒模板库 → 再读 vllm-ascend → 最后读 Ascend/samples 的 AddCustom",
+      "先跑通 Ascend/samples 与 cann/cann-samples 基础样例 → 再读 cann/ops-math 与 cann/ops-nn 标准工程 → 再精读 cann/ops-transformer 融合算子与 cann/catlass 矩阵模板库",
+      "只需要读 Ascend/pytorch 的 Python API，不需要看任何 op_host 与 op_kernel C++ 源码",
+      "只读 cann/runtime 与 cann/hccl 通信库即可掌握单算子 Tiling 与 UB 流水开发"
+    ],
+    "answer": "B",
+    "explain": "正确的源码精读应由浅入深：samples 负责跑通 Host/Kernel/孪生调试最小闭环；ops-math/ops-nn 展示生产级分核、对齐与 golden 测试范式；ops-transformer（GroupedMatmul/FlashAttention）和 catlass（分层矩阵模板）用于进阶冲刺高阶融合算子与模板抽象。"
+  },
+  {
+    "id": "q3",
+    "type": "choice",
+    "prompt": "如果手头暂时没有本地物理 Ascend 910B 服务器，或云端免费 NPU 额度紧张，最专业且高效的 Ascend C 开发与调优推进方式是什么？",
+    "options": [
+      "彻底暂停动手写代码，等入职公司分配物理卡后再开始练",
+      "只在纸上背诵 Ascend C API 名称，不做任何编译、对拍与流水验证",
+      "直接把未经过边界测试的代码提交到在线评测环境反复试错，靠运气碰正确性",
+      "日常结合华为开发者空间 / OpenI 启智社区获取免费 NPU 算力；无卡时用 CPU 孪生调试 + msSanitizer 查越界与同步死锁，并用 msprof op simulator 跑指令级仿真看流水气泡，把真机机时留给最终实测闭环"
+    ],
+    "answer": "D",
+    "explain": "90% 的逻辑、越界、对齐、同步竞争与指令流水气泡问题，都可以在无物理 NPU 环境下通过 CPU 孪生调试、msSanitizer（memcheck/racecheck/synccheck）以及 msprof op simulator（导出 trace.json）提前暴露；再配合开发者空间、OpenI、CANN 训练营等免费真机渠道完成最终 E3/E4 性能实测。"
+  },
+  {
+    "id": "q4",
+    "type": "text",
+    "prompt": "结合你做过的 C++/SIMD 性能优化或 Ascend C 算子练习，写出你打算放进简历的 2 条核心成果要点（要求包含：基线/问题 → 优化手段 → 可验证指标或精度口径），并列出未来 4 周最优先补齐的 2 项短板。",
+    "answer": "高质量自检标准：\n1) 底层性能优化要点：没有泛泛写“熟悉 C++ 优化”，而是点出具体瓶颈（如 Cache Miss / 访存不连续）、硬件感知手段（SIMD/对齐/分块）与可量化收益（耗时下降或吞吐提升百分比 + 精度/bit 一致性）。\n2) 算子工程要点：不只罗列名词或奖项，而是讲清具体工程手段（如负载均衡、L1/L0/UB 账本、AIC-AIV 双缓冲同步、低精度误差取舍、golden 边界对拍或 msprof 归因），且绝不编造未实测的数据。\n3) 前 4 周短板动作：具体可执行（例如“完成 61–66 课全部仿真练习并能手推同步与内存账本”“独立完成 1 个带尾块对齐和 msprof simulator 分析的 Vector/Matmul 算子”）。",
+    "explain": "好简历不是罗列奖项与名词，而是按 E0–E5 证据标准呈现“问题定位 → 工程改造 → 可证伪收益”。写下这 2 条要点和前 4 周行动项，就能立即把泛泛的求职焦虑转化为每天可检查的交付清单。"
+  }
+]

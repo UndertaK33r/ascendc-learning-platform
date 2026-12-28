@@ -1,0 +1,211 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 486" width="880" height="486" role="img" aria-labelledby="title-03 desc-03">
+  <title id="title-03">AddCustom 三级流水全生命周期：CopyIn → Compute → CopyOut</title>
+  <desc id="desc-03">展示单核 AddCustom 从 xGm/yGm 经 CopyIn(MTE2 DataCopy)、inQueueX/Y(TQue VECIN)、Compute(Vector Add)、outQueueZ(TQue VECOUT)、CopyOut(MTE3 DataCopy) 到 zGm 的完整数据流与 Alloc/EnQue/DeQue/Free 生命周期。</desc>
+  <defs>
+    <style>
+      .sans { font-family: 'PingFang SC','Hiragino Sans GB','Microsoft YaHei',system-ui,sans-serif; }
+      .mono { font-family: 'SF Mono',Menlo,Consolas,monospace; }
+      .title { font-size: 16px; font-weight: 700; fill: #0f172a; }
+      .subtitle { font-size: 12px; fill: #475569; }
+      .ct { font-size: 12px; font-weight: 700; }
+      .cs { font-size: 10.5px; }
+      .tiny { font-size: 9.5px; }
+    </style>
+    <filter id="sh3" x="-4%" y="-4%" width="108%" height="112%">
+      <feDropShadow dx="0" dy="1.5" stdDeviation="2" flood-color="#0f172a" flood-opacity="0.06"/>
+    </filter>
+    <marker id="arr-p3" viewBox="0 0 10 8" refX="8.5" refY="4" markerWidth="7" markerHeight="6" orient="auto">
+      <path d="M0,0.8 L9,4 L0,7.2 Z" fill="#7c3aed"/>
+    </marker>
+    <marker id="arr-t3" viewBox="0 0 10 8" refX="8.5" refY="4" markerWidth="7" markerHeight="6" orient="auto">
+      <path d="M0,0.8 L9,4 L0,7.2 Z" fill="#0d9488"/>
+    </marker>
+    <marker id="arr-a3" viewBox="0 0 10 8" refX="8.5" refY="4" markerWidth="7" markerHeight="6" orient="auto">
+      <path d="M0,0.8 L9,4 L0,7.2 Z" fill="#d97706"/>
+    </marker>
+  </defs>
+
+  <rect x="2" y="2" width="876" height="482" rx="14" fill="#fafbfd" stroke="#e2e8f0" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="28" y="34" class="sans title">AddCustom 三级流水全生命周期：CopyIn → Compute → CopyOut</text>
+  <text x="28" y="54" class="sans subtitle">单核内 TQue 隐式接管跨流水线同步，程序员仅需严守 Alloc → EnQue → DeQue → Free 四步闭环</text>
+  <rect x="708" y="20" width="144" height="26" rx="13" fill="#f0fdfa" stroke="#5eead4" stroke-width="1"/>
+  <text x="780" y="37" text-anchor="middle" class="mono cs" font-weight="600" fill="#115e59">Vector 三段式范式</text>
+
+  <!-- Stage Top Badges -->
+  <rect x="136" y="70" width="114" height="24" rx="12" fill="#f5f3ff" stroke="#7c3aed"/>
+  <text x="193" y="86" text-anchor="middle" class="mono cs" font-weight="700" fill="#5b21b6">① CopyIn (MTE2)</text>
+
+  <rect x="392" y="70" width="130" height="24" rx="12" fill="#f0fdfa" stroke="#0d9488"/>
+  <text x="457" y="86" text-anchor="middle" class="mono cs" font-weight="700" fill="#115e59">② Compute (Vector)</text>
+
+  <rect x="638" y="70" width="120" height="24" rx="12" fill="#f5f3ff" stroke="#7c3aed"/>
+  <text x="698" y="86" text-anchor="middle" class="mono cs" font-weight="700" fill="#5b21b6">③ CopyOut (MTE3)</text>
+
+  <!-- Outer UB Enclosure -->
+  <rect x="124" y="104" width="634" height="236" rx="12" fill="#ffffff" stroke="#0d9488" stroke-width="1.5" stroke-dasharray="6,3"/>
+  <text x="138" y="123" class="sans cs" font-weight="700" fill="#115e59">片上缓存 UB (每核 192 KiB) · TPipe.InitBuffer() 统一划拨</text>
+
+  <!-- LEFT GM INPUTS -->
+  <g filter="url(#sh3)">
+    <rect x="24" y="104" width="84" height="236" rx="10" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1.4"/>
+  </g>
+  <text x="66" y="124" text-anchor="middle" class="sans ct" fill="#334155">GM 输入</text>
+  <rect x="32" y="144" width="68" height="68" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+  <text x="66" y="172" text-anchor="middle" class="mono ct" fill="#1e293b">xGm</text>
+  <text x="66" y="190" text-anchor="middle" class="mono tiny" fill="#64748b">[off..]</text>
+  <text x="66" y="204" text-anchor="middle" class="sans tiny" fill="#0d9488">32B 对齐</text>
+
+  <rect x="32" y="236" width="68" height="68" rx="7" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+  <text x="66" y="264" text-anchor="middle" class="mono ct" fill="#1e293b">yGm</text>
+  <text x="66" y="282" text-anchor="middle" class="mono tiny" fill="#64748b">[off..]</text>
+  <text x="66" y="296" text-anchor="middle" class="sans tiny" fill="#0d9488">32B 对齐</text>
+
+  <!-- Arrows GM -> CopyIn -->
+  <line x1="100" y1="178" x2="133" y2="178" stroke="#7c3aed" stroke-width="1.8" marker-end="url(#arr-p3)"/>
+  <line x1="100" y1="270" x2="133" y2="270" stroke="#7c3aed" stroke-width="1.8" marker-end="url(#arr-p3)"/>
+
+  <!-- STAGE 1: CopyIn -->
+  <g filter="url(#sh3)">
+    <rect x="136" y="138" width="114" height="184" rx="9" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.5"/>
+  </g>
+  <text x="193" y="157" text-anchor="middle" class="mono ct" fill="#5b21b6">CopyIn()</text>
+  <rect x="145" y="166" width="96" height="35" rx="6" fill="#ffffff" stroke="#c4b5fd"/>
+  <text x="193" y="180" text-anchor="middle" class="mono tiny" font-weight="700" fill="#5b21b6">1. AllocTensor</text>
+  <text x="193" y="194" text-anchor="middle" class="sans tiny" fill="#64748b">申请 xL, yL 空槽</text>
+
+  <rect x="145" y="208" width="96" height="38" rx="6" fill="#ffffff" stroke="#c4b5fd"/>
+  <text x="193" y="223" text-anchor="middle" class="mono tiny" font-weight="700" fill="#5b21b6">2. DataCopy</text>
+  <text x="193" y="238" text-anchor="middle" class="mono tiny" fill="#475569">GM → UB (MTE2)</text>
+
+  <rect x="145" y="253" width="96" height="58" rx="6" fill="#ede9fe" stroke="#7c3aed"/>
+  <text x="193" y="269" text-anchor="middle" class="mono tiny" font-weight="700" fill="#5b21b6">3. EnQue</text>
+  <text x="193" y="285" text-anchor="middle" class="sans tiny" fill="#5b21b6">入队 + 隐式通知</text>
+  <text x="193" y="301" text-anchor="middle" class="mono tiny" fill="#6d28d9">SetFlag(MTE2→V)</text>
+
+  <!-- Arrows CopyIn -> inQueueX / Y -->
+  <line x1="250" y1="184" x2="268" y2="184" stroke="#7c3aed" stroke-width="1.8" marker-end="url(#arr-p3)"/>
+  <line x1="250" y1="274" x2="268" y2="274" stroke="#7c3aed" stroke-width="1.8" marker-end="url(#arr-p3)"/>
+
+  <!-- inQueueX & inQueueY -->
+  <g filter="url(#sh3)">
+    <rect x="271" y="140" width="102" height="84" rx="8" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.4"/>
+  </g>
+  <text x="322" y="160" text-anchor="middle" class="mono ct" fill="#5b21b6">inQueueX</text>
+  <text x="322" y="176" text-anchor="middle" class="mono tiny" fill="#6d28d9">TQue&lt;VECIN&gt;</text>
+  <rect x="280" y="186" width="39" height="26" rx="4" fill="#ffffff" stroke="#a78bfa"/>
+  <text x="299.5" y="203" text-anchor="middle" class="mono tiny" fill="#5b21b6">Slot 0</text>
+  <rect x="325" y="186" width="39" height="26" rx="4" fill="#ffffff" stroke="#a78bfa" stroke-dasharray="3,2"/>
+  <text x="344.5" y="203" text-anchor="middle" class="mono tiny" fill="#7c3aed">Slot 1</text>
+
+  <g filter="url(#sh3)">
+    <rect x="271" y="236" width="102" height="84" rx="8" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.4"/>
+  </g>
+  <text x="322" y="256" text-anchor="middle" class="mono ct" fill="#5b21b6">inQueueY</text>
+  <text x="322" y="272" text-anchor="middle" class="mono tiny" fill="#6d28d9">TQue&lt;VECIN&gt;</text>
+  <rect x="280" y="282" width="39" height="26" rx="4" fill="#ffffff" stroke="#a78bfa"/>
+  <text x="299.5" y="299" text-anchor="middle" class="mono tiny" fill="#5b21b6">Slot 0</text>
+  <rect x="325" y="282" width="39" height="26" rx="4" fill="#ffffff" stroke="#a78bfa" stroke-dasharray="3,2"/>
+  <text x="344.5" y="299" text-anchor="middle" class="mono tiny" fill="#7c3aed">Slot 1</text>
+
+  <!-- Arrows inQueue -> Compute -->
+  <line x1="373" y1="184" x2="391" y2="184" stroke="#0d9488" stroke-width="1.8" marker-end="url(#arr-t3)"/>
+  <line x1="373" y1="274" x2="391" y2="274" stroke="#0d9488" stroke-width="1.8" marker-end="url(#arr-t3)"/>
+
+  <!-- STAGE 2: Compute -->
+  <g filter="url(#sh3)">
+    <rect x="394" y="138" width="128" height="184" rx="9" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.5"/>
+  </g>
+  <text x="458" y="158" text-anchor="middle" class="mono ct" fill="#115e59">Compute()</text>
+  <rect x="403" y="167" width="110" height="32" rx="5" fill="#ffffff" stroke="#5eead4"/>
+  <text x="458" y="181" text-anchor="middle" class="mono tiny" font-weight="700" fill="#115e59">1. DeQue(xL, yL)</text>
+  <text x="458" y="194" text-anchor="middle" class="sans tiny" fill="#0f766e">隐式等 MTE2 就绪</text>
+
+  <rect x="403" y="205" width="110" height="36" rx="5" fill="#ccfbf1" stroke="#0d9488"/>
+  <text x="458" y="220" text-anchor="middle" class="mono tiny" font-weight="700" fill="#134e4a">2. AllocTensor(zL)</text>
+  <text x="458" y="234" text-anchor="middle" class="mono tiny" font-weight="700" fill="#0f766e">Add(zL, xL, yL)</text>
+
+  <rect x="403" y="247" width="110" height="28" rx="5" fill="#ffffff" stroke="#5eead4"/>
+  <text x="458" y="264" text-anchor="middle" class="mono tiny" font-weight="700" fill="#115e59">3. EnQue(zL) 通知</text>
+
+  <rect x="403" y="281" width="110" height="32" rx="5" fill="#fffbeb" stroke="#d97706"/>
+  <text x="458" y="295" text-anchor="middle" class="mono tiny" font-weight="700" fill="#92400e">4. FreeTensor</text>
+  <text x="458" y="308" text-anchor="middle" class="sans tiny" fill="#b45309">归还 xL, yL 输入槽!</text>
+
+  <!-- Arrow Compute -> outQueueZ -->
+  <line x1="522" y1="230" x2="540" y2="230" stroke="#7c3aed" stroke-width="1.8" marker-end="url(#arr-p3)"/>
+
+  <!-- outQueueZ -->
+  <g filter="url(#sh3)">
+    <rect x="543" y="176" width="88" height="108" rx="8" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.4"/>
+  </g>
+  <text x="587" y="198" text-anchor="middle" class="mono ct" fill="#5b21b6">outQueueZ</text>
+  <text x="587" y="214" text-anchor="middle" class="mono tiny" fill="#6d28d9">TQue&lt;VECOUT&gt;</text>
+  <rect x="553" y="224" width="68" height="22" rx="4" fill="#ffffff" stroke="#a78bfa"/>
+  <text x="587" y="239" text-anchor="middle" class="mono tiny" fill="#5b21b6">Slot 0 (zL)</text>
+  <text x="587" y="266" text-anchor="middle" class="sans tiny" fill="#6d28d9">隐式 V→MTE3</text>
+
+  <!-- Arrow outQueueZ -> CopyOut -->
+  <line x1="631" y1="230" x2="647" y2="230" stroke="#7c3aed" stroke-width="1.8" marker-end="url(#arr-p3)"/>
+
+  <!-- STAGE 3: CopyOut -->
+  <g filter="url(#sh3)">
+    <rect x="650" y="148" width="96" height="164" rx="9" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.5"/>
+  </g>
+  <text x="698" y="169" text-anchor="middle" class="mono ct" fill="#5b21b6">CopyOut()</text>
+  <rect x="658" y="180" width="80" height="34" rx="5" fill="#ffffff" stroke="#c4b5fd"/>
+  <text x="698" y="195" text-anchor="middle" class="mono tiny" font-weight="700" fill="#5b21b6">1. DeQue(zL)</text>
+  <text x="698" y="208" text-anchor="middle" class="sans tiny" fill="#64748b">等 Vector 算完</text>
+
+  <rect x="658" y="222" width="80" height="36" rx="5" fill="#ffffff" stroke="#c4b5fd"/>
+  <text x="698" y="237" text-anchor="middle" class="mono tiny" font-weight="700" fill="#5b21b6">2. DataCopy</text>
+  <text x="698" y="250" text-anchor="middle" class="mono tiny" fill="#475569">UB → GM</text>
+
+  <rect x="658" y="266" width="80" height="34" rx="5" fill="#fffbeb" stroke="#d97706"/>
+  <text x="698" y="280" text-anchor="middle" class="mono tiny" font-weight="700" fill="#92400e">3. Free(zL)</text>
+  <text x="698" y="294" text-anchor="middle" class="sans tiny" fill="#b45309">归还输出槽!</text>
+
+  <!-- Arrow CopyOut -> GM Output -->
+  <line x1="746" y1="230" x2="770" y2="230" stroke="#7c3aed" stroke-width="1.8" marker-end="url(#arr-p3)"/>
+
+  <!-- RIGHT GM OUTPUT -->
+  <g filter="url(#sh3)">
+    <rect x="773" y="104" width="83" height="236" rx="10" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1.4"/>
+  </g>
+  <text x="814.5" y="124" text-anchor="middle" class="sans ct" fill="#334155">GM 输出</text>
+  <rect x="781" y="188" width="67" height="84" rx="7" fill="#ecfdf5" stroke="#059669" stroke-width="1.3"/>
+  <text x="814.5" y="218" text-anchor="middle" class="mono ct" fill="#065f46">zGm</text>
+  <text x="814.5" y="236" text-anchor="middle" class="mono tiny" fill="#047857">[off..]</text>
+  <text x="814.5" y="256" text-anchor="middle" class="sans tiny" fill="#065f46">z = x + y</text>
+
+  <!-- ================= BOTTOM LIFECYCLE & OWNERSHIP STRIP ================= -->
+  <!-- Left Card: 4-step lifecycle -->
+  <rect x="24" y="356" width="446" height="110" rx="10" fill="#fffbeb" stroke="#d97706" stroke-width="1.3"/>
+  <text x="40" y="378" class="sans ct" fill="#92400e">TQue 四步生命周期闭环（谁管同步？谁释内存？）</text>
+
+  <rect x="40" y="388" width="90" height="26" rx="6" fill="#ffffff" stroke="#d97706"/>
+  <text x="85" y="405" text-anchor="middle" class="mono tiny" font-weight="700" fill="#92400e">① AllocTensor</text>
+  <line x1="130" y1="401" x2="146" y2="401" stroke="#d97706" stroke-width="1.5" marker-end="url(#arr-a3)"/>
+
+  <rect x="148" y="388" width="76" height="26" rx="6" fill="#ffffff" stroke="#d97706"/>
+  <text x="186" y="405" text-anchor="middle" class="mono tiny" font-weight="700" fill="#92400e">② EnQue</text>
+  <line x1="224" y1="401" x2="240" y2="401" stroke="#d97706" stroke-width="1.5" marker-end="url(#arr-a3)"/>
+
+  <rect x="242" y="388" width="76" height="26" rx="6" fill="#ffffff" stroke="#d97706"/>
+  <text x="280" y="405" text-anchor="middle" class="mono tiny" font-weight="700" fill="#92400e">③ DeQue</text>
+  <line x1="318" y1="401" x2="334" y2="401" stroke="#d97706" stroke-width="1.5" marker-end="url(#arr-a3)"/>
+
+  <rect x="336" y="388" width="94" height="26" rx="6" fill="#fef3c7" stroke="#b45309" stroke-width="1.3"/>
+  <text x="383" y="405" text-anchor="middle" class="mono tiny" font-weight="700" fill="#92400e">④ FreeTensor</text>
+
+  <text x="40" y="434" class="sans cs" fill="#78350f">• <tspan font-weight="700">同步归 TQue</tspan>：EnQue 隐式 SetFlag、DeQue 隐式 WaitFlag，杜绝竞态。</text>
+  <text x="40" y="453" class="sans cs" fill="#78350f">• <tspan font-weight="700">释放归消费者</tspan>：Compute 释 xL/yL、CopyOut 释 zL，漏调即队列卡死。</text>
+
+  <!-- Right Card: Memory & Multi-core rules -->
+  <rect x="484" y="356" width="372" height="110" rx="10" fill="#ecfdf5" stroke="#059669" stroke-width="1.3"/>
+  <text x="500" y="378" class="sans ct" fill="#065f46">工程账本与 SPMD 多核切分铁律</text>
+  <text x="500" y="401" class="sans cs" fill="#064e3b">• <tspan class="mono" font-weight="700">UB 账本</tspan>：3 × tileBytes × BUFFER_NUM ≪ 192 KiB</text>
+  <text x="500" y="424" class="sans cs" fill="#064e3b">• <tspan class="mono" font-weight="700">32B 对齐</tspan>：先折算成 32B 块再均分各核，保证起点对齐</text>
+  <text x="500" y="447" class="sans cs" fill="#064e3b">• <tspan class="mono" font-weight="700">空核保护</tspan>：核数 &gt; 块数时，blockLength==0 核直接安全返回</text>
+</svg>

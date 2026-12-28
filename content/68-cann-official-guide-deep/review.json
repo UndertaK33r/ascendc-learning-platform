@@ -1,0 +1,46 @@
+[
+  {
+    "id": "r1",
+    "title": "0 级 Add 接口错设 float 满掩码与 Bias 迭代步长导致 UB 越界踩踏",
+    "source_ref": "CANNCommunityEdition/latest Ascend C 开发指南：基础 API 0 级接口与 BinaryRepeatParams 约束",
+    "scenario": "工程师想用 0 级 Add 接口把 16 × 64 的 float 矩阵 xLocal（4 KiB）逐行加上长度为 64 的 float 偏置 biasLocal（仅 256 B），期望单条指令零拷贝广播。上板跑 mssanitizer --tool=memcheck 却直接报非法掩码与 UB 越界读。请找出「Bias 迭代步长未置 0 导致读穿」和「float 满掩码超 256 B 上限」这两行代码。",
+    "start_line": 30,
+    "code": "// xLocal/yLocal: 16x64 float (4 KiB); biasLocal: 64 float (256 B)\nconstexpr uint8_t rows = 16;\nAscendC::BinaryRepeatParams params;\nparams.dstBlkStride = 1; params.src0BlkStride = 1; params.src1BlkStride = 1;\nparams.dstRepStride = 8; params.src0RepStride = 8; params.src1RepStride = 8;\nuint64_t mask = 128;\nAscendC::Add(yLocal, xLocal, biasLocal, mask, rows, params);",
+    "categories": [
+      "0 级 API 掩码与步长越界",
+      "混合核型误配",
+      "未初始化 UB 脏读",
+      "同步死锁"
+    ],
+    "bug_lines": [
+      34,
+      35
+    ],
+    "category": "0 级 API 掩码与步长越界",
+    "trigger": "任意调用该 0 级 Add 核函数时即刻触发（第 2 轮 repeat 偏移 8 × 32 B = 256 B 直接越过 biasLocal 末尾，且 float 的 mask=128 超过单次 256 B 硬件上限）。",
+    "impact": "第 34 行将 src1RepStride 设为 8（每轮向后跳 256 B），16 轮 repeat 共读取 4 KiB，读穿 256 B 的 biasLocal 踩入相邻 UB 脏数据；第 35 行误把 half 的满掩码 128 当成 float 掩码（float 单次 repeat 最多 256 / 4 = 64 个元素），违反 0 级指令硬件宽度约束引发运行异常或越界写。",
+    "fix": "将第 34 行的 params.src1RepStride 改为 0（使每轮 repeat 复用同一份 256 B 的 biasLocal），将第 35 行改为 uint64_t mask = 64;；若未来行数 rows > 255，还需在外层按 repeatTimes <= 255 分批循环并推进 xLocal/yLocal 偏移。"
+  },
+  {
+    "id": "r2",
+    "title": "纯 Vector 算子误配 MIX_AIC_1_2 核型，且未初始化 TBuf 直接累加读出脏 UB",
+    "source_ref": "CANNCommunityEdition/latest Ascend C 开发指南：KERNEL_TASK_TYPE 核型声明与 msSanitizer initcheck",
+    "scenario": "工程师从 CV 融合样例拷贝模板改写了一个纯 Vector 多轮累加算子，既没改核型宏，又直接拿 TBuf 分配的 accLocal 做累加。上板先触发核型校验错误，修完核型后输出又出现随机漂移与偶发 NaN。请找出「纯 Vector 误配混合核型」与「未清零 UB 即参与首轮累加读」这两行代码。",
+    "start_line": 12,
+    "code": "extern \"C\" __global__ __aicore__ void vec_accum(GM_ADDR x, GM_ADDR y, GM_ADDR ws, GM_ADDR tiling) {\n    KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_MIX_AIC_1_2);\n    AscendC::TPipe pipe;\n    AscendC::TBuf<AscendC::TPosition::VECCALC> accBuf;\n    pipe.InitBuffer(accBuf, tileLen * sizeof(float));\n    auto accLocal = accBuf.Get<float>();\n    for (uint32_t i = 0; i < loops; ++i) { AscendC::Add(accLocal, accLocal, xLocal, tileLen); }\n}",
+    "categories": [
+      "核型误配与未初始化 UB",
+      "0 级 API 掩码与步长越界",
+      "Workspace 对齐缺失",
+      "精度门禁失真"
+    ],
+    "bug_lines": [
+      13,
+      18
+    ],
+    "category": "核型误配与未初始化 UB",
+    "trigger": "第 13 行在算子编译注册/框架下发时即触发核型不匹配；第 18 行在任意 UB 上留有前序算子残留字节（尤其是高位全 1 构成 NaN 位型）的真实 NPU 运行中触发。",
+    "impact": "第 13 行将纯 Vector 算子错误声明为 KERNEL_TYPE_MIX_AIC_1_2，但核内无 ASCEND_IS_AIC/ASCEND_IS_AIV 分支与 1:2 跨核协同，导致框架校验报错（如 Error 95）或空占 Cube 核；第 18 行在首轮循环直接读取未经初始化的 TBuf（accLocal），硬件不保证 UB 归零，会把残留脏数据累加进结果引发漂移或 NaN。",
+    "fix": "将第 13 行改为 KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_AIV_ONLY);；在第 18 行循环前补充 AscendC::Duplicate(accLocal, 0.0f, tileLen); 清零累加器；并在 CI 中执行 mssanitizer --tool=initcheck 自动拦截未初始化读，必要时用 DumpTensor(accLocal, 18, tileLen) 核验初值（发布前以 -DASCENDC_DUMP=0 关闭）。"
+  }
+]

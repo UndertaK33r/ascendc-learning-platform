@@ -1,0 +1,189 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 468" width="880" height="468" role="img" aria-label="0xA5 脏内存探针与双门限精度标准">
+  <defs>
+    <style>
+      .sans { font-family: 'PingFang SC','Hiragino Sans GB','Microsoft YaHei',system-ui,sans-serif; }
+      .mono { font-family: 'SF Mono',Menlo,Consolas,monospace; }
+    </style>
+    <marker id="arrow-slate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#475569"/>
+    </marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#dc2626"/>
+    </marker>
+    <filter id="card-shadow" x="-2%" y="-2%" width="104%" height="106%">
+      <feDropShadow dx="0" dy="1" stdDeviation="2" flood-color="#0f172a" flood-opacity="0.04"/>
+    </filter>
+  </defs>
+
+  <!-- Canvas -->
+  <rect x="1" y="1" width="878" height="466" rx="14" fill="#fafbfd" stroke="#e2e8f0" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="28" y="34" class="sans" font-size="16" font-weight="700" fill="#0f172a">算子调试与精度门禁：0xA5 脏内存探针 vs 双门限误差包络</text>
+  <text x="28" y="54" class="sans" font-size="12" fill="#475569">用 0xA5 哨兵暴露漏写尾块杜绝「全零假绿」，用 atol + rtol·|golden| 与 NaN 一票否决筑牢对拍防线</text>
+  <rect x="716" y="18" width="140" height="24" rx="12" fill="#fef2f2" stroke="#fca5a5" stroke-width="1"/>
+  <text x="786" y="34" text-anchor="middle" class="mono" font-size="11" font-weight="600" fill="#991b1b">Debug · Precision</text>
+  <line x1="24" y1="68" x2="856" y2="68" stroke="#e2e8f0" stroke-width="1"/>
+
+  <!-- LEFT PANEL: 0x00 vs 0xA5 Sentinel -->
+  <rect x="24" y="82" width="398" height="364" rx="10" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.2" filter="url(#card-shadow)"/>
+  <text x="40" y="106" class="sans" font-size="13" font-weight="700" fill="#0f172a">① 输出缓冲初始化对比：抓出漏写尾块 Bug</text>
+
+  <!-- Sub-card A: 0x00 False Green -->
+  <rect x="38" y="118" width="370" height="148" rx="8" fill="#fef2f2" stroke="#fca5a5" stroke-width="1.2"/>
+  <text x="50" y="138" class="sans" font-size="11.5" font-weight="700" fill="#991b1b">反例：预填 0x00（aclrtMemset 0x00）</text>
+  <rect x="314" y="123" width="84" height="20" rx="10" fill="#dc2626"/>
+  <text x="356" y="137" text-anchor="middle" class="sans" font-size="10" font-weight="700" fill="#ffffff">全零假绿！</text>
+
+  <!-- 8 memory cells: 6 written + 2 unwritten -->
+  <text x="50" y="157" class="sans" font-size="10" fill="#475569">Kernel 正常写入区间 [0..5]</text>
+  <text x="348" y="157" text-anchor="middle" class="sans" font-size="10" font-weight="700" fill="#dc2626">漏写尾块 [6..7]</text>
+
+  <!-- Cells 0..5 -->
+  <g class="mono" font-size="10" text-anchor="middle">
+    <rect x="50" y="164" width="42" height="28" rx="4" fill="#ecfdf5" stroke="#059669" stroke-width="1"/>
+    <text x="71" y="182" fill="#065f46">1.25</text>
+    <rect x="95" y="164" width="42" height="28" rx="4" fill="#ecfdf5" stroke="#059669" stroke-width="1"/>
+    <text x="116" y="182" fill="#065f46">-0.5</text>
+    <rect x="140" y="164" width="42" height="28" rx="4" fill="#ecfdf5" stroke="#059669" stroke-width="1"/>
+    <text x="161" y="182" fill="#065f46">0.00</text>
+    <rect x="185" y="164" width="42" height="28" rx="4" fill="#ecfdf5" stroke="#059669" stroke-width="1"/>
+    <text x="206" y="182" fill="#065f46">3.10</text>
+    <rect x="230" y="164" width="42" height="28" rx="4" fill="#ecfdf5" stroke="#059669" stroke-width="1"/>
+    <text x="251" y="182" fill="#065f46">0.00</text>
+    <rect x="275" y="164" width="42" height="28" rx="4" fill="#ecfdf5" stroke="#059669" stroke-width="1"/>
+    <text x="296" y="182" fill="#065f46">0.00</text>
+    <!-- Unwritten 6..7 filled with 0x00 -->
+    <rect x="322" y="164" width="36" height="28" rx="4" fill="#f1f5f9" stroke="#dc2626" stroke-width="1.3" stroke-dasharray="3,2"/>
+    <text x="340" y="182" fill="#64748b">0x00</text>
+    <rect x="361" y="164" width="36" height="28" rx="4" fill="#f1f5f9" stroke="#dc2626" stroke-width="1.3" stroke-dasharray="3,2"/>
+    <text x="379" y="182" fill="#64748b">0x00</text>
+  </g>
+
+  <text x="50" y="212" class="sans" font-size="10.5" fill="#7f1d1d">当 Golden 尾块/全零行恰好为 0.0 时：</text>
+  <text x="50" y="229" class="mono" font-size="10.5" font-weight="600" fill="#991b1b">actual(0.0) == golden(0.0) → 误报 PASS！</text>
+  <text x="50" y="249" class="sans" font-size="10" fill="#991b1b">隐患：测试全绿掩盖漏写，换非零输入线上立刻算错</text>
+
+  <!-- Sub-card B: 0xA5 Sentinel -->
+  <rect x="38" y="278" width="370" height="154" rx="8" fill="#ecfdf5" stroke="#059669" stroke-width="1.3"/>
+  <text x="50" y="298" class="sans" font-size="11.5" font-weight="700" fill="#065f46">正解：预填 0xA5（aclrtMemset 0xA5）</text>
+  <rect x="314" y="283" width="84" height="20" rx="10" fill="#059669"/>
+  <text x="356" y="297" text-anchor="middle" class="sans" font-size="10" font-weight="700" fill="#ffffff">铁证如山！</text>
+
+  <text x="50" y="317" class="sans" font-size="10" fill="#475569">Kernel 正常覆写区间 [0..5]</text>
+  <text x="348" y="317" text-anchor="middle" class="sans" font-size="10" font-weight="700" fill="#dc2626">残留 0xA5 探针！</text>
+
+  <g class="mono" font-size="10" text-anchor="middle">
+    <rect x="50" y="324" width="42" height="28" rx="4" fill="#ffffff" stroke="#059669" stroke-width="1"/>
+    <text x="71" y="342" fill="#065f46">1.25</text>
+    <rect x="95" y="324" width="42" height="28" rx="4" fill="#ffffff" stroke="#059669" stroke-width="1"/>
+    <text x="116" y="342" fill="#065f46">-0.5</text>
+    <rect x="140" y="324" width="42" height="28" rx="4" fill="#ffffff" stroke="#059669" stroke-width="1"/>
+    <text x="161" y="342" fill="#065f46">0.00</text>
+    <rect x="185" y="324" width="42" height="28" rx="4" fill="#ffffff" stroke="#059669" stroke-width="1"/>
+    <text x="206" y="342" fill="#065f46">3.10</text>
+    <rect x="230" y="324" width="42" height="28" rx="4" fill="#ffffff" stroke="#059669" stroke-width="1"/>
+    <text x="251" y="342" fill="#065f46">0.00</text>
+    <rect x="275" y="324" width="42" height="28" rx="4" fill="#ffffff" stroke="#059669" stroke-width="1"/>
+    <text x="296" y="342" fill="#065f46">0.00</text>
+    <!-- Unwritten 6..7 showing 0xA5A5 -->
+    <rect x="322" y="324" width="36" height="28" rx="4" fill="#dc2626" stroke="#991b1b" stroke-width="1.3"/>
+    <text x="340" y="342" font-weight="700" fill="#ffffff">0xA5</text>
+    <rect x="361" y="324" width="36" height="28" rx="4" fill="#dc2626" stroke="#991b1b" stroke-width="1.3"/>
+    <text x="379" y="342" font-weight="700" fill="#ffffff">0xA5</text>
+  </g>
+
+  <text x="50" y="372" class="mono" font-size="10.5" font-weight="700" fill="#065f46">0xA5A5 (FP16) = -0.0220 ≠ 0.0</text>
+  <text x="50" y="391" class="sans" font-size="10.5" fill="#064e3b">• 原始字节流扫描连续 &gt;= 4 B 的 0xA5 哨兵段</text>
+  <text x="50" y="409" class="sans" font-size="10.5" fill="#064e3b">• 漏写尾块、空专家行偏移错位立刻暴露精确字节偏移</text>
+
+  <!-- RIGHT PANEL: Dual Threshold Envelope -->
+  <rect x="436" y="82" width="420" height="364" rx="10" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.2" filter="url(#card-shadow)"/>
+  <text x="452" y="106" class="sans" font-size="13" font-weight="700" fill="#0f172a">② 双门限误差包络：|a − g| &lt;= atol + rtol · |g|</text>
+
+  <!-- Log-Log Plot Region: x=496..818 (10^-4 to 10^3, 46px/dec), y=132..290 (10^1 to 10^-4, 30px/dec) -->
+  <!-- Background region divider at |g|=1 (x=680) -->
+  <rect x="496" y="126" width="184" height="164" fill="#f0fdfa" opacity="0.5"/>
+  <rect x="680" y="126" width="152" height="164" fill="#eff6ff" opacity="0.5"/>
+
+  <!-- Gridlines -->
+  <line x1="496" y1="260" x2="832" y2="260" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="3,3"/>
+  <line x1="496" y1="230" x2="832" y2="230" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="3,3"/>
+  <line x1="496" y1="200" x2="832" y2="200" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="3,3"/>
+  <line x1="496" y1="170" x2="832" y2="170" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="3,3"/>
+  <line x1="680" y1="126" x2="680" y2="290" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="4,3"/>
+
+  <!-- Shaded area under FP16 envelope (safe for both) -->
+  <polygon points="496,290 496,260 588,260 634,259 680,251 726,229 772,200 818,170 818,290" fill="#ecfdf5" opacity="0.7"/>
+  <!-- Shaded band between FP16 and BF16 -->
+  <polygon points="496,260 588,260 634,259 680,251 726,229 772,200 818,170 818,152 772,182 726,211 680,233 634,241 588,242 496,242" fill="#fffbeb" opacity="0.85"/>
+
+  <!-- Axes -->
+  <line x1="496" y1="290" x2="838" y2="290" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow-slate)"/>
+  <line x1="496" y1="290" x2="496" y2="122" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow-slate)"/>
+
+  <!-- Y Axis Labels -->
+  <g class="mono" font-size="9.5" text-anchor="end" fill="#475569">
+    <text x="490" y="293">1e-4</text>
+    <text x="490" y="263" font-weight="700" fill="#1e40af">1e-3</text>
+    <text x="490" y="233">1e-2</text>
+    <text x="490" y="203">1e-1</text>
+    <text x="490" y="173">1e0</text>
+    <text x="490" y="143">1e1</text>
+  </g>
+  <text x="454" y="208" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#334155" transform="rotate(-90 454 208)">允许误差上限</text>
+
+  <!-- X Axis Labels -->
+  <g class="mono" font-size="9.5" text-anchor="middle" fill="#475569">
+    <text x="496" y="304">1e-4</text>
+    <text x="588" y="304">1e-2</text>
+    <text x="680" y="304" font-weight="700" fill="#0f172a">1</text>
+    <text x="726" y="304">10</text>
+    <text x="772" y="304">10²</text>
+    <text x="818" y="304">10³</text>
+  </g>
+  <text x="664" y="320" text-anchor="middle" class="mono" font-size="10.5" font-weight="600" fill="#334155">|golden| (log scale)</text>
+
+  <!-- Zone Titles inside plot -->
+  <rect x="506" y="132" width="136" height="20" rx="5" fill="#f0fdfa" stroke="#5eead4" stroke-width="1"/>
+  <text x="574" y="146" text-anchor="middle" class="sans" font-size="10" font-weight="700" fill="#115e59">近零区：atol 兜底</text>
+  <rect x="690" y="132" width="134" height="20" rx="5" fill="#eff6ff" stroke="#93c5fd" stroke-width="1"/>
+  <text x="757" y="146" text-anchor="middle" class="sans" font-size="10" font-weight="700" fill="#1e40af">大值区：rtol 主导</text>
+
+  <!-- BF16 Curve (4e-3) -->
+  <polyline points="496,242 542,242 588,242 634,241 680,233 726,211 772,182 818,152"
+            fill="none" stroke="#d97706" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- FP16 Curve (1e-3) -->
+  <polyline points="496,260 542,260 588,260 634,259 680,251 726,229 772,200 818,170"
+            fill="none" stroke="#2563eb" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Curve Labels -->
+  <rect x="512" y="218" width="96" height="18" rx="4" fill="#fffbeb" stroke="#d97706" stroke-width="1"/>
+  <text x="560" y="231" text-anchor="middle" class="mono" font-size="10" font-weight="700" fill="#92400e">BF16 (4e-3)</text>
+  <rect x="512" y="266" width="96" height="18" rx="4" fill="#eff6ff" stroke="#2563eb" stroke-width="1"/>
+  <text x="560" y="279" text-anchor="middle" class="mono" font-size="10" font-weight="700" fill="#1e40af">FP16 (1e-3)</text>
+
+  <!-- Out-of-bounds error dot & NaN Veto Pill -->
+  <circle cx="754" cy="166" r="4.5" fill="#dc2626" stroke="#ffffff" stroke-width="1.5"/>
+  <text x="744" y="169" text-anchor="end" class="sans" font-size="9.5" font-weight="700" fill="#dc2626">超限错点</text>
+
+  <rect x="506" y="160" width="164" height="22" rx="11" fill="#fef2f2" stroke="#dc2626" stroke-width="1.2"/>
+  <text x="588" y="175" text-anchor="middle" class="sans" font-size="10" font-weight="700" fill="#991b1b">出现任意 1 个 NaN → 一票否决</text>
+
+  <!-- Bottom FP16 vs BF16 Spec Cards -->
+  <rect x="452" y="330" width="188" height="72" rx="8" fill="#eff6ff" stroke="#2563eb" stroke-width="1.1"/>
+  <text x="464" y="349" class="sans" font-size="11.5" font-weight="700" fill="#1e40af">FP16（10 位尾数）</text>
+  <text x="464" y="367" class="mono" font-size="10" fill="#1e3a8a">atol=1e-3, rtol=1e-3</text>
+  <text x="464" y="385" class="sans" font-size="10" fill="#334155">半 ULP ≈ 4.9e-4，门限更严</text>
+
+  <rect x="652" y="330" width="188" height="72" rx="8" fill="#fffbeb" stroke="#d97706" stroke-width="1.1"/>
+  <text x="664" y="349" class="sans" font-size="11.5" font-weight="700" fill="#92400e">BF16（7 位尾数）</text>
+  <text x="664" y="367" class="mono" font-size="10" fill="#78350f">atol=4e-3, rtol=4e-3~8e-3</text>
+  <text x="664" y="385" class="sans" font-size="10" fill="#334155">半 ULP ≈ 3.9e-3，绝不混用</text>
+
+  <!-- Gate Summary Strip -->
+  <rect x="452" y="410" width="388" height="24" rx="5" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="0.8"/>
+  <text x="646" y="426" text-anchor="middle" class="sans" font-size="10.5" fill="#334155">
+    <tspan font-weight="700">严禁只看 MAE：</tspan>400 万点藏 1 个 NaN 或尾列全错，均值依然假达标！
+  </text>
+</svg>

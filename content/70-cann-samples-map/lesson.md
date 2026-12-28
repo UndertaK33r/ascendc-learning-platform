@@ -1,6 +1,6 @@
 # 00｜CANN-Samples 官方仓全图鉴：从 AddCustom 到大模型融合算子
 
-> 18 个必读官方样例 4 周精读表、源码级拆解与 6 类排障手册见 `research/2026-12-cann-samples-deep-guide.md`。本课作为「**CANN-Samples 实战**」导学，帮你一次理清官方仓版图、工程范式、TilingKey 架构与 71–75 课实训路线。
+> 本课作为「**CANN-Samples 实战**」导学，帮你一次理清官方仓版图、工程范式、TilingKey 架构与 71–75 课实训路线。
 
 ## 一、先认准真仓：官方 CANN 样例 2026 迁移版图
 

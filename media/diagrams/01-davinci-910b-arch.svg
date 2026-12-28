@@ -1,0 +1,259 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 540" width="880" height="540" role="img" aria-labelledby="title-01 desc-01">
+  <title id="title-01">昇腾 910B 达芬奇分离架构：1 AIC : 2 AIV 与片上五级存储</title>
+  <desc id="desc-01">展示 Host CPU、GM HBM、L2 Cache 与 1 个 AIC（L1 512 KiB、L0A/L0B 64 KiB、Cube 脉动阵列、L0C 256 KiB、Fixpipe、Scalar）及 2 个 AIV（各自 UB 192 KiB、Vector、Scalar）的连接和 7 条异步流水线。</desc>
+  <defs>
+    <style>
+      .sans { font-family: 'PingFang SC','Hiragino Sans GB','Microsoft YaHei',system-ui,sans-serif; }
+      .mono { font-family: 'SF Mono',Menlo,Consolas,monospace; }
+      .title { font-size: 16px; font-weight: 700; fill: #0f172a; }
+      .subtitle { font-size: 12px; fill: #475569; }
+      .card-title { font-size: 12.5px; font-weight: 700; }
+      .card-sub { font-size: 10.5px; }
+      .tiny { font-size: 9.5px; }
+      .badge { font-size: 10.5px; font-weight: 600; }
+    </style>
+    <filter id="sh" x="-4%" y="-4%" width="108%" height="112%">
+      <feDropShadow dx="0" dy="1.5" stdDeviation="2" flood-color="#0f172a" flood-opacity="0.06"/>
+    </filter>
+    <marker id="arr-slate" viewBox="0 0 10 8" refX="8.5" refY="4" markerWidth="7" markerHeight="6" orient="auto">
+      <path d="M0,0.8 L9,4 L0,7.2 Z" fill="#64748b"/>
+    </marker>
+    <marker id="arr-slate-rev" viewBox="0 0 10 8" refX="1.5" refY="4" markerWidth="7" markerHeight="6" orient="auto">
+      <path d="M10,0.8 L1,4 L10,7.2 Z" fill="#64748b"/>
+    </marker>
+    <marker id="arr-purple" viewBox="0 0 10 8" refX="8.5" refY="4" markerWidth="7" markerHeight="6" orient="auto">
+      <path d="M0,0.8 L9,4 L0,7.2 Z" fill="#7c3aed"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 8" refX="8.5" refY="4" markerWidth="7" markerHeight="6" orient="auto">
+      <path d="M0,0.8 L9,4 L0,7.2 Z" fill="#2563eb"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 8" refX="8.5" refY="4" markerWidth="7" markerHeight="6" orient="auto">
+      <path d="M0,0.8 L9,4 L0,7.2 Z" fill="#0d9488"/>
+    </marker>
+    <marker id="arr-teal-rev" viewBox="0 0 10 8" refX="1.5" refY="4" markerWidth="7" markerHeight="6" orient="auto">
+      <path d="M10,0.8 L1,4 L10,7.2 Z" fill="#0d9488"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 8" refX="8.5" refY="4" markerWidth="7" markerHeight="6" orient="auto">
+      <path d="M0,0.8 L9,4 L0,7.2 Z" fill="#d97706"/>
+    </marker>
+  </defs>
+
+  <!-- Canvas background -->
+  <rect x="2" y="2" width="876" height="536" rx="14" fill="#fafbfd" stroke="#e2e8f0" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="28" y="34" class="sans title">昇腾 910B 达芬奇分离架构：1 AIC : 2 AIV 与片上五级存储</text>
+  <text x="28" y="54" class="sans subtitle">Host 负责切分与下发，AIC 专精脉动矩阵乘，双 AIV 并行向量后处理，7 条硬件流水线异步推进</text>
+  <rect x="708" y="20" width="144" height="26" rx="13" fill="#eff6ff" stroke="#93c5fd" stroke-width="1"/>
+  <text x="780" y="37" text-anchor="middle" class="mono badge" fill="#1e40af">Atlas A2 · dav-2201</text>
+
+  <!-- Top Layer: Host CPU <-> GM (HBM) <-> L2 Cache -->
+  <g filter="url(#sh)">
+    <rect x="28" y="72" width="166" height="52" rx="9" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1.4"/>
+    <text x="111" y="94" text-anchor="middle" class="sans card-title" fill="#334155">Host CPU</text>
+    <text x="111" y="112" text-anchor="middle" class="mono card-sub" fill="#475569">Tiling · LaunchKernel</text>
+
+    <rect x="256" y="70" width="308" height="56" rx="9" fill="#f1f5f9" stroke="#64748b" stroke-width="1.6"/>
+    <text x="410" y="93" text-anchor="middle" class="sans card-title" fill="#1e293b">GM (Global Memory / HBM)</text>
+    <text x="410" y="112" text-anchor="middle" class="sans card-sub" fill="#475569">数十 GiB · 存放输入/输出张量与跨核环形工作区</text>
+
+    <rect x="628" y="72" width="224" height="52" rx="9" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1.4"/>
+    <text x="740" y="94" text-anchor="middle" class="sans card-title" fill="#334155">L2 Cache (片上共享)</text>
+    <text x="740" y="112" text-anchor="middle" class="sans card-sub" fill="#475569">多核共享二级缓存 · 复用热点块</text>
+  </g>
+
+  <!-- Connectors between Host, GM, L2 -->
+  <line x1="196" y1="98" x2="253" y2="98" stroke="#64748b" stroke-width="1.6" marker-start="url(#arr-slate-rev)" marker-end="url(#arr-slate)"/>
+  <text x="225" y="90" text-anchor="middle" class="mono tiny" fill="#475569">PCIe/HCCS</text>
+  <line x1="566" y1="98" x2="625" y2="98" stroke="#64748b" stroke-width="1.6" marker-start="url(#arr-slate-rev)" marker-end="url(#arr-slate)"/>
+  <text x="596" y="90" text-anchor="middle" class="sans tiny" fill="#475569">高带宽</text>
+
+  <!-- Memory Bus Spine (y = 144) -->
+  <line x1="410" y1="126" x2="410" y2="144" stroke="#64748b" stroke-width="2"/>
+  <line x1="740" y1="124" x2="740" y2="144" stroke="#64748b" stroke-width="2"/>
+  <line x1="90" y1="144" x2="800" y2="144" stroke="#64748b" stroke-width="2" stroke-linecap="round"/>
+
+  <!-- ================= LEFT: AIC (1 Cube Core) ================= -->
+  <g filter="url(#sh)">
+    <rect x="28" y="172" width="452" height="278" rx="12" fill="#eff6ff" stroke="#2563eb" stroke-width="1.6"/>
+  </g>
+  <rect x="28" y="172" width="452" height="28" rx="12" fill="#dbeafe"/>
+  <rect x="28" y="188" width="452" height="12" fill="#dbeafe"/>
+  <line x1="28" y1="200" x2="480" y2="200" stroke="#93c5fd" stroke-width="1"/>
+  <text x="42" y="191" class="sans card-title" fill="#1e40af">AIC · Cube 矩阵计算核 (× 1)</text>
+  <text x="442" y="191" text-anchor="end" class="mono tiny" fill="#1d4ed8">L1 → L0A/B → Cube → L0C → Fixpipe</text>
+
+  <!-- MTE2 into AIC L1 -->
+  <line x1="90" y1="144" x2="90" y2="213" stroke="#7c3aed" stroke-width="2" marker-end="url(#arr-purple)"/>
+  <rect x="52" y="150" width="76" height="18" rx="9" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1"/>
+  <text x="90" y="162.5" text-anchor="middle" class="mono tiny" font-weight="600" fill="#5b21b6">MTE2 搬入</text>
+
+  <!-- L1 Buffer -->
+  <rect x="42" y="216" width="96" height="142" rx="8" fill="#ffffff" stroke="#2563eb" stroke-width="1.4"/>
+  <text x="90" y="236" text-anchor="middle" class="sans card-title" fill="#1e40af">L1 Buffer</text>
+  <text x="90" y="254" text-anchor="middle" class="mono card-title" fill="#2563eb">512 KiB</text>
+  <rect x="52" y="266" width="76" height="24" rx="5" fill="#eff6ff" stroke="#93c5fd"/>
+  <text x="90" y="282" text-anchor="middle" class="mono tiny" fill="#1e40af">A1 (ND→NZ)</text>
+  <rect x="52" y="298" width="76" height="24" rx="5" fill="#eff6ff" stroke="#93c5fd"/>
+  <text x="90" y="314" text-anchor="middle" class="mono tiny" fill="#1e40af">B1 (ND→NZ)</text>
+  <text x="90" y="346" text-anchor="middle" class="sans tiny" fill="#64748b">片上大缓存复用</text>
+
+  <!-- MTE1 arrows L1 -> L0A & L0B -->
+  <path d="M138,266 L160,266 L160,248 L181,248" fill="none" stroke="#7c3aed" stroke-width="1.8" marker-end="url(#arr-purple)"/>
+  <path d="M138,308 L160,308 L160,326 L181,326" fill="none" stroke="#7c3aed" stroke-width="1.8" marker-end="url(#arr-purple)"/>
+  <rect x="140" y="278" width="42" height="18" rx="6" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1"/>
+  <text x="161" y="290.5" text-anchor="middle" class="mono tiny" font-weight="600" fill="#5b21b6">MTE1</text>
+
+  <!-- L0A & L0B -->
+  <rect x="184" y="216" width="90" height="64" rx="8" fill="#ffffff" stroke="#2563eb" stroke-width="1.4"/>
+  <text x="229" y="236" text-anchor="middle" class="sans card-title" fill="#1e40af">L0A (A2)</text>
+  <text x="229" y="254" text-anchor="middle" class="mono card-sub" font-weight="700" fill="#2563eb">64 KiB</text>
+  <text x="229" y="270" text-anchor="middle" class="sans tiny" fill="#64748b">左矩阵分形块</text>
+
+  <rect x="184" y="294" width="90" height="64" rx="8" fill="#ffffff" stroke="#2563eb" stroke-width="1.4"/>
+  <text x="229" y="314" text-anchor="middle" class="sans card-title" fill="#1e40af">L0B (B2)</text>
+  <text x="229" y="332" text-anchor="middle" class="mono card-sub" font-weight="700" fill="#2563eb">64 KiB</text>
+  <text x="229" y="348" text-anchor="middle" class="sans tiny" fill="#64748b">右矩阵分形块</text>
+
+  <!-- L0A/L0B -> Cube -->
+  <path d="M274,244 L298,244" fill="none" stroke="#2563eb" stroke-width="1.8" marker-end="url(#arr-blue)"/>
+  <path d="M274,322 L288,322 L288,262 L298,262" fill="none" stroke="#2563eb" stroke-width="1.8" marker-end="url(#arr-blue)"/>
+
+  <!-- Cube Systolic Array -->
+  <rect x="302" y="216" width="128" height="64" rx="8" fill="#dbeafe" stroke="#1d4ed8" stroke-width="1.6"/>
+  <text x="366" y="236" text-anchor="middle" class="sans card-title" fill="#1e3a8a">Cube 脉动阵列</text>
+  <text x="366" y="254" text-anchor="middle" class="mono card-sub" font-weight="600" fill="#1e40af">Mmad (PIPE_M)</text>
+  <text x="366" y="270" text-anchor="middle" class="mono tiny" fill="#1d4ed8">16×16×32 (INT8)</text>
+
+  <!-- Cube -> L0C -->
+  <line x1="366" y1="280" x2="366" y2="299" stroke="#2563eb" stroke-width="1.8" marker-end="url(#arr-blue)"/>
+
+  <!-- L0C -->
+  <rect x="302" y="302" width="128" height="56" rx="8" fill="#ffffff" stroke="#2563eb" stroke-width="1.4"/>
+  <text x="366" y="322" text-anchor="middle" class="sans card-title" fill="#1e40af">L0C (CO1)</text>
+  <text x="366" y="338" text-anchor="middle" class="mono card-sub" font-weight="700" fill="#2563eb">256 KiB</text>
+  <text x="366" y="352" text-anchor="middle" class="sans tiny" fill="#64748b">INT32 / FP32 累加</text>
+
+  <!-- L0C -> Fixpipe -->
+  <line x1="366" y1="358" x2="366" y2="377" stroke="#d97706" stroke-width="1.8" marker-end="url(#arr-amber)"/>
+
+  <!-- Fixpipe -->
+  <rect x="302" y="380" width="128" height="54" rx="8" fill="#fffbeb" stroke="#d97706" stroke-width="1.5"/>
+  <text x="366" y="400" text-anchor="middle" class="sans card-title" fill="#92400e">Fixpipe 随路写出</text>
+  <text x="366" y="416" text-anchor="middle" class="mono tiny" fill="#b45309">DEQF16 · ReLU</text>
+  <text x="366" y="429" text-anchor="middle" class="mono tiny" fill="#92400e">NZ→ND · 写 GM</text>
+
+  <!-- Fixpipe highway up to GM bus -->
+  <path d="M430,407 L456,407 L456,147" fill="none" stroke="#d97706" stroke-width="2" marker-end="url(#arr-amber)"/>
+  <rect x="412" y="150" width="84" height="18" rx="9" fill="#fffbeb" stroke="#d97706" stroke-width="1"/>
+  <text x="454" y="162.5" text-anchor="middle" class="mono tiny" font-weight="600" fill="#92400e">Fixpipe → GM</text>
+
+  <!-- AIC Scalar Unit -->
+  <rect x="42" y="380" width="232" height="54" rx="8" fill="#fffbeb" stroke="#d97706" stroke-width="1.3"/>
+  <text x="158" y="400" text-anchor="middle" class="sans card-title" fill="#92400e">AIC Scalar 标量单元 (PIPE_S)</text>
+  <text x="158" y="419" text-anchor="middle" class="sans card-sub" fill="#b45309">循环控制 · 地址偏移 · CrossCoreSync</text>
+
+  <!-- ================= RIGHT: 2 x AIV (Vector Cores) ================= -->
+  <rect x="498" y="172" width="354" height="278" rx="12" fill="#f7fefe" stroke="#0d9488" stroke-width="1.5" stroke-dasharray="5,3"/>
+  <text x="675" y="441" text-anchor="middle" class="sans card-sub" font-weight="700" fill="#115e59">2 × AIV 独立向量子核（与左侧 1 AIC 组成协作对）</text>
+
+  <!-- AIV 0 Card -->
+  <g filter="url(#sh)">
+    <rect x="510" y="184" width="160" height="240" rx="10" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.5"/>
+  </g>
+  <text x="590" y="203" text-anchor="middle" class="sans card-title" fill="#115e59">AIV 0 (sub = 0)</text>
+
+  <!-- MTE2 / MTE3 arrows for AIV 0 -->
+  <line x1="560" y1="144" x2="560" y2="182" stroke="#7c3aed" stroke-width="1.8" marker-end="url(#arr-purple)"/>
+  <line x1="620" y1="184" x2="620" y2="147" stroke="#7c3aed" stroke-width="1.8" marker-end="url(#arr-purple)"/>
+  <rect x="536" y="150" width="46" height="17" rx="8" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1"/>
+  <text x="559" y="162" text-anchor="middle" class="mono tiny" font-weight="600" fill="#5b21b6">MTE2</text>
+  <rect x="598" y="150" width="46" height="17" rx="8" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1"/>
+  <text x="621" y="162" text-anchor="middle" class="mono tiny" font-weight="600" fill="#5b21b6">MTE3</text>
+
+  <!-- AIV 0 UB -->
+  <rect x="522" y="213" width="136" height="66" rx="8" fill="#ffffff" stroke="#0d9488" stroke-width="1.4"/>
+  <text x="590" y="232" text-anchor="middle" class="sans card-title" fill="#115e59">UB 片上缓存</text>
+  <text x="590" y="250" text-anchor="middle" class="mono card-title" fill="#0d9488">192 KiB</text>
+  <text x="590" y="268" text-anchor="middle" class="mono tiny" fill="#475569">TQue · TBuf (VEC)</text>
+
+  <line x1="590" y1="281" x2="590" y2="300" stroke="#0d9488" stroke-width="1.8" marker-start="url(#arr-teal-rev)" marker-end="url(#arr-teal)"/>
+
+  <!-- AIV 0 Vector -->
+  <rect x="522" y="303" width="136" height="58" rx="8" fill="#ccfbf1" stroke="#0d9488" stroke-width="1.5"/>
+  <text x="590" y="322" text-anchor="middle" class="sans card-title" fill="#134e4a">Vector (PIPE_V)</text>
+  <text x="590" y="338" text-anchor="middle" class="mono tiny" fill="#115e59">256B/拍 SIMD</text>
+  <text x="590" y="353" text-anchor="middle" class="mono tiny" fill="#0f766e">Add·Mul·Brcb·Cast</text>
+
+  <!-- AIV 0 Scalar -->
+  <rect x="522" y="370" width="136" height="44" rx="8" fill="#fffbeb" stroke="#d97706" stroke-width="1.3"/>
+  <text x="590" y="389" text-anchor="middle" class="sans badge" fill="#92400e">Scalar (PIPE_S)</text>
+  <text x="590" y="405" text-anchor="middle" class="sans tiny" fill="#b45309">分支 · 标量 · 同步</text>
+
+  <!-- AIV 1 Card -->
+  <g filter="url(#sh)">
+    <rect x="680" y="184" width="160" height="240" rx="10" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.5"/>
+  </g>
+  <text x="760" y="203" text-anchor="middle" class="sans card-title" fill="#115e59">AIV 1 (sub = 1)</text>
+
+  <!-- MTE2 / MTE3 arrows for AIV 1 -->
+  <line x1="730" y1="144" x2="730" y2="182" stroke="#7c3aed" stroke-width="1.8" marker-end="url(#arr-purple)"/>
+  <line x1="790" y1="184" x2="790" y2="147" stroke="#7c3aed" stroke-width="1.8" marker-end="url(#arr-purple)"/>
+  <rect x="706" y="150" width="46" height="17" rx="8" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1"/>
+  <text x="729" y="162" text-anchor="middle" class="mono tiny" font-weight="600" fill="#5b21b6">MTE2</text>
+  <rect x="768" y="150" width="46" height="17" rx="8" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1"/>
+  <text x="791" y="162" text-anchor="middle" class="mono tiny" font-weight="600" fill="#5b21b6">MTE3</text>
+
+  <!-- AIV 1 UB -->
+  <rect x="692" y="213" width="136" height="66" rx="8" fill="#ffffff" stroke="#0d9488" stroke-width="1.4"/>
+  <text x="760" y="232" text-anchor="middle" class="sans card-title" fill="#115e59">UB 片上缓存</text>
+  <text x="760" y="250" text-anchor="middle" class="mono card-title" fill="#0d9488">192 KiB</text>
+  <text x="760" y="268" text-anchor="middle" class="mono tiny" fill="#475569">独立私有 · 互不共享</text>
+
+  <line x1="760" y1="281" x2="760" y2="300" stroke="#0d9488" stroke-width="1.8" marker-start="url(#arr-teal-rev)" marker-end="url(#arr-teal)"/>
+
+  <!-- AIV 1 Vector -->
+  <rect x="692" y="303" width="136" height="58" rx="8" fill="#ccfbf1" stroke="#0d9488" stroke-width="1.5"/>
+  <text x="760" y="322" text-anchor="middle" class="sans card-title" fill="#134e4a">Vector (PIPE_V)</text>
+  <text x="760" y="338" text-anchor="middle" class="mono tiny" fill="#115e59">256B/拍 SIMD</text>
+  <text x="760" y="353" text-anchor="middle" class="mono tiny" fill="#0f766e">反量化 · 激活 · 归约</text>
+
+  <!-- AIV 1 Scalar -->
+  <rect x="692" y="370" width="136" height="44" rx="8" fill="#fffbeb" stroke="#d97706" stroke-width="1.3"/>
+  <text x="760" y="389" text-anchor="middle" class="sans badge" fill="#92400e">Scalar (PIPE_S)</text>
+  <text x="760" y="405" text-anchor="middle" class="sans tiny" fill="#b45309">空核必发回执防死锁</text>
+
+  <!-- ================= BOTTOM LEGEND: 7 ASYNC PIPELINES ================= -->
+  <rect x="28" y="464" width="824" height="58" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
+  <text x="44" y="487" class="sans card-title" fill="#0f172a">7 条异步硬件流水线</text>
+  <text x="44" y="506" class="sans tiny" fill="#64748b">靠事件与队列解耦并发</text>
+
+  <!-- 7 Chips -->
+  <rect x="176" y="473" width="88" height="40" rx="7" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.2"/>
+  <text x="220" y="489" text-anchor="middle" class="mono badge" fill="#5b21b6">① MTE2</text>
+  <text x="220" y="505" text-anchor="middle" class="mono tiny" fill="#6d28d9">GM → L1/UB</text>
+
+  <rect x="272" y="473" width="88" height="40" rx="7" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.2"/>
+  <text x="316" y="489" text-anchor="middle" class="mono badge" fill="#5b21b6">② MTE1</text>
+  <text x="316" y="505" text-anchor="middle" class="mono tiny" fill="#6d28d9">L1 → L0A/B</text>
+
+  <rect x="368" y="473" width="88" height="40" rx="7" fill="#eff6ff" stroke="#2563eb" stroke-width="1.2"/>
+  <text x="412" y="489" text-anchor="middle" class="mono badge" fill="#1e40af">③ Cube</text>
+  <text x="412" y="505" text-anchor="middle" class="mono tiny" fill="#1d4ed8">Mmad → L0C</text>
+
+  <rect x="464" y="473" width="88" height="40" rx="7" fill="#fffbeb" stroke="#d97706" stroke-width="1.2"/>
+  <text x="508" y="489" text-anchor="middle" class="mono badge" fill="#92400e">④ Fixpipe</text>
+  <text x="508" y="505" text-anchor="middle" class="mono tiny" fill="#b45309">L0C → GM</text>
+
+  <rect x="560" y="473" width="88" height="40" rx="7" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.2"/>
+  <text x="604" y="489" text-anchor="middle" class="mono badge" fill="#115e59">⑤ Vector</text>
+  <text x="604" y="505" text-anchor="middle" class="sans tiny" fill="#0f766e">UB 向量运算</text>
+
+  <rect x="656" y="473" width="88" height="40" rx="7" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.2"/>
+  <text x="700" y="489" text-anchor="middle" class="mono badge" fill="#5b21b6">⑥ MTE3</text>
+  <text x="700" y="505" text-anchor="middle" class="mono tiny" fill="#6d28d9">UB → GM</text>
+
+  <rect x="752" y="473" width="88" height="40" rx="7" fill="#fffbeb" stroke="#d97706" stroke-width="1.2"/>
+  <text x="796" y="489" text-anchor="middle" class="mono badge" fill="#92400e">⑦ Scalar</text>
+  <text x="796" y="505" text-anchor="middle" class="sans tiny" fill="#b45309">标量与流控</text>
+</svg>

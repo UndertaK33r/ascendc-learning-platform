@@ -1,0 +1,48 @@
+[
+  {
+    "id": "q1",
+    "type": "choice",
+    "prompt": "在昇腾 910B 的 Ascend C 向量算子中，调用 Add(z, x, y, count) 时，操作数 x、y、z 必须位于哪一级存储？",
+    "options": [
+      "全局显存 GM（HBM），Vector 单元可直接按指针访问",
+      "片上统一缓存 UB（LocalTensor），需先经 MTE2 从 GM 搬入",
+      "Host CPU 内存，由 aclrtMemcpy 自动按需拉取",
+      "L0C 矩阵累加缓存，算完后由 Fixpipe 写回"
+    ],
+    "answer": "B",
+    "explain": "昇腾达芬奇架构没有透明硬件数据缓存，Vector 单元只能直接读写片上 UB（LocalTensor），必须先通过 MTE2（DataCopy/DataCopyPad）从 GM 搬入 UB，算完再经 MTE3 搬回 GM。"
+  },
+  {
+    "id": "q2",
+    "type": "choice",
+    "prompt": "使用 DataCopy(dst, src, count) 搬运 float（4 字节）张量时，下列哪个 count 会违反 32 字节对齐要求？",
+    "options": [
+      "count = 8",
+      "count = 24",
+      "count = 20",
+      "count = 256"
+    ],
+    "answer": "C",
+    "explain": "DataCopy 要求总字节数 count * sizeof(T) 为 32 的倍数。float 占 4 字节，因此 count 必须是 8 的倍数。20 * 4 = 80 字节，80 % 32 = 16 != 0，会触发对齐错误。"
+  },
+  {
+    "id": "q3",
+    "type": "choice",
+    "prompt": "在标准 CopyIn → Compute → CopyOut 流程中，TQue<QuePosition::VECIN, 1> 的四个调用顺序正确的是哪一组？",
+    "options": [
+      "AllocTensor → DataCopy → EnQue → DeQue → Add → FreeTensor",
+      "DeQue → DataCopy → AllocTensor → Add → EnQue → FreeTensor",
+      "AllocTensor → EnQue → DataCopy → DeQue → FreeTensor → Add",
+      "AllocTensor → DataCopy → FreeTensor → DeQue → Add → EnQue"
+    ],
+    "answer": "A",
+    "explain": "生产者（CopyIn）先 AllocTensor 领空块，DataCopy 写入数据后 EnQue 移交队列；消费者（Compute）DeQue 拿到就绪张量并完成 Add 读取后，再调用 FreeTensor 归还槽位。"
+  },
+  {
+    "id": "q4",
+    "type": "text",
+    "prompt": "假设总共有 totalLength = 512 个 float 元素，启动 3 个 AI Core 并行做 AddCustom。为什么不能简单按 floor(512/3)=170 给前两核、172 给第三核？请给出合法的 32B 对齐分核结果。",
+    "answer": "float 占 4 字节，32B 对齐要求每核起点偏移和搬运长度都是 8 的倍数；170 和 172 都不是 8 的倍数，会导致 DataCopy 越界或对齐报错。先折算为 512/8=64 个 32B 块，按 3 核均分为 22、21、21 块，即三核分别处理 176、168、168 个 float（起点 0、176、344）。",
+    "explain": "按 32B 块（8 个 float）为单位做整数均分（base = totalBlocks / blockNum，前 rem 个核多拿 1 块），能保证所有核的起始偏移和块长度同时满足 32B 对齐且总和精确覆盖整个张量。"
+  }
+]

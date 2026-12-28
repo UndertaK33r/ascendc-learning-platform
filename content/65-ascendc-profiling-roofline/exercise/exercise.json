@@ -1,0 +1,6 @@
+{
+  "language": "python",
+  "editable": ["solution.py"],
+  "timeout_sec": 25,
+  "entry": "tests.py"
+}

@@ -1,0 +1,48 @@
+[
+  {
+    "id": "q1",
+    "type": "choice",
+    "prompt": "在 CANN 社区版最新指南（面向 Ascend 950 / dav-3510）的 SIMD + SIMT 混合编程模型中，面对一个包含「大块矩阵乘 + MoE 稀疏路由 Gather/Scatter 远端原子累加」的融合算子，以下哪种架构认知是正确的？",
+    "options": [
+      "可以把 Cube 矩阵乘直接改写成 SIMT 线程循环，这样整个算子统一用 SIMT 就无需 VF 切换",
+      "在同一个核函数内以 VF（Vector Function）为粒度切换：矩阵乘与规整向量段保留 SIMD 吃满 Cube/Vector 吞吐，稀疏索引访存与远端 atomicAdd 切到 SIMT VF 经 Data Cache 直访 GM",
+      "开启 --enable-simt 后，同一个 AIV 核在同一物理周期内可以同时并发执行 SIMD 指令与 SIMT 线程",
+      "SIMT 模式下线程依然必须先调用 MTE2 DataCopy 把离散数据对齐搬入 192 KiB UB 才能读写，不能直访 GM"
+    ],
+    "answer": "B",
+    "explain": "官方指南明确指出：Cube 单元仅兼容 SIMD 模式，单 AIV 同一时刻只能运行一种模式，且混合编程以 VF 为切换粒度。因此大块矩阵和规整向量走 SIMD 压榨带宽与算力，离散 Gather/Scatter 与远端 atomicAdd 切入 SIMT VF 经 Data Cache 直访 GM，才是最优分工。"
+  },
+  {
+    "id": "q2",
+    "type": "choice",
+    "prompt": "使用 Ascend C 0 级基础 API Add(dst, src0, src1, mask, repeatTimes, BinaryRepeatParams) 对一个 32 × 64 的 float（4 B）矩阵逐行加上同一份长度为 64 的 float 偏置向量 biasLocal（占 256 B）。以下哪组参数配置完全合法且不越界？",
+    "options": [
+      "mask = 128, repeatTimes = 32, dstRepStride = 8, src0RepStride = 8, src1RepStride = 8",
+      "mask = 64, repeatTimes = 32, dstRepStride = 8, src0RepStride = 8, src1RepStride = 0",
+      "mask = 64, repeatTimes = 32, dstRepStride = 256, src0RepStride = 256, src1RepStride = 0",
+      "mask = 256, repeatTimes = 32, dstRepStride = 8, src0RepStride = 8, src1RepStride = 0"
+    ],
+    "answer": "B",
+    "explain": "Vector 单次 repeat 固定宽 256 B = 8 个 32 B Data Block，对 float（4 B）满掩码为 256 / 4 = 64（128 是 half 满掩码，256 是 int8 满掩码）；repStride 的单位是 32 B Block（连续 256 B 对应 8，而非字节数 256）；每行复用同一份 biasLocal 必须设 src1RepStride = 0，否则从第 2 轮起直接读穿 biasLocal 越界。"
+  },
+  {
+    "id": "q3",
+    "type": "choice",
+    "prompt": "在 Atlas A2 / 910B 上，某融合算子核函数声明了 KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_MIX_AIC_1_2)，Host 侧 TilingFunc 调用了 context->SetBlockDim(12)。关于本次下发的核数与框架约束，下列哪项描述准确？",
+    "options": [
+      "共启动 12 个核（4 个 AIC + 8 个 AIV），且 Workspace 设为 0 可以节省显存",
+      "共启动 12 个 AIC 核，AIV 核不会启动，因此核内不需要写 ASCEND_IS_AIV 分支",
+      "共启动 12 组 1:2 组合（12 个 AIC + 24 个 AIV），核内必须具备 AIC/AIV 分流逻辑，且 Workspace 需大于 0（叠加 16 MiB 系统保留区）",
+      "纯 Vector 算子也可以顺手声明 KERNEL_TYPE_MIX_AIC_1_2，框架会自动把多余的 Cube 核转成额外的 Vector 核来加速"
+    ],
+    "answer": "C",
+    "explain": "在 KERNEL_TYPE_MIX_AIC_1_2 模式下，SetBlockDim(n) 的单位是「1 AIC + 2 AIV 组合数」，n=12 即启动 12 个 AIC 与 24 个 AIV；且框架强制要求代码实装 AIC/AIV 分支与非零 Workspace，纯 Vector 误标 Mix 会触发校验报错（如 Error 95）或资源浪费与同步挂死。"
+  },
+  {
+    "id": "q4",
+    "type": "text",
+    "prompt": "某 Ascend C 自定义算子在 ICPU_RUN_KF 孪生单核调试下精度 100% 通过，但上 NPU 后偶发出现 NaN 与结果漂移，且端到端耗时达到理论 Roofline 的 3 倍。请依据 CANN 社区版官方四步工具链，给出从功能除错到性能定位的完整排查顺序、核心命令/开关与判断依据。",
+    "answer": "第一步（先用 msSanitizer 全自动扫雷，排除内存/初始化/竞态隐患）：依次运行 mssanitizer --tool=memcheck（查越界、多核踩踏与非 32 B 对齐）、--tool=initcheck（重点抓未初始化 TBuf/UB 累加导致的偶发 NaN 与漂移）、--tool=racecheck（查核内流水线与核间 RAW/WAR/WAW 数据竞争）和 --tool=synccheck（查未配对 SetFlag/WaitFlag 同步缺陷）。第二步（若仍存在数值差异，用设备侧探针二分定位）：仅针对出错 blockIdx 与小段元素插入 DumpTensor(tensor, desc, dumpSize)（注意 dumpSize 是元素个数且单核缓存约 1 MiB）和 assert 边界检查，与 Golden 逐段对拍；定位修复后务必通过 -DASCENDC_DUMP=0 关闭所有 Dump/printf，防止调测代码污染性能。第三步（真机 msprof op 定性瓶颈）：运行 msprof op --application=\"./bin\" --output=\"./out\" --aic-metrics=\"PipeUtilization\" 查看 PipeUtilization.csv / op_summary，若 aic_mte2_ratio / aiv_mte2_ratio 偏高说明是 Memory-Bound（检查 32 B/512 B 对齐、双缓冲与 L2 命中），若 vec_ratio / cube_ratio 偏高则是 Compute-Bound（减少冗余指令或改用 0 级/高阶 API）。第四步（msprof op simulator 微观消泡）：运行 msprof op simulator --soc-version=Ascend910B --output=./sim_out ./bin，打开 trace.json 和 MindStudio Insight 加载 Visualize_data.bin，定位源码行级热点与 MTE2/Vector/Cube 间的流水空泡，优化后再回真机复测闭环。",
+    "explain": "工业级排障必须坚持「先正确性后性能、先全自动扫描再插桩打印、先关 Dump 再采 Profiling、先宏观看 PipeUtilization 再微观看 simulator 流水空泡」的闭环顺序。"
+  }
+]

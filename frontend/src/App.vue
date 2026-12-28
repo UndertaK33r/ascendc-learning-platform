@@ -456,7 +456,7 @@ async function boot() {
     const first =
       lessons.value.find((l) => l.id === (lessonMatch?.[1] || '')) ||
       lessons.value.find((l) => l.id === lastId) ||
-      lessons.value.find((l) => l.id === '40-operator-basics') ||
+      lessons.value.find((l) => l.id === '60-cann-roadmap-and-resources') ||
       orderedLessons.value[0]
 
     if (first) await openLesson(first.id)

@@ -1,0 +1,42 @@
+[
+  {
+    "id": "r1",
+    "title": "DataCopy 搬运长度破坏 32 字节对齐",
+    "source_ref": "PrepackWeightNzAiv 32B 对齐 DataCopy 原版",
+    "scenario": "新手在 CopyIn 里误把 curLen 减了 1（以为末尾索引要减 1），导致 MTE2 搬运失败。指出引发 32B 对齐违规的那一行。",
+    "start_line": 18,
+    "code": "void CopyIn(uint32_t offset, uint32_t curLen) {\n    LocalTensor<float> xLocal = inQueueX.AllocTensor<float>();\n    LocalTensor<float> yLocal = inQueueY.AllocTensor<float>();\n    DataCopy(xLocal, xG[offset], curLen - 1u);\n    DataCopy(yLocal, yG[offset], curLen);\n    inQueueX.EnQue(xLocal);\n    inQueueY.EnQue(yLocal);\n}",
+    "categories": [
+      "32B 对齐违规",
+      "队列槽位泄漏",
+      "多核越界"
+    ],
+    "bug_lines": [
+      21
+    ],
+    "category": "32B 对齐违规",
+    "trigger": "任意正常对齐的 tile（例如 curLen = 256 个 float），传入 curLen - 1 = 255。",
+    "impact": "255 × 4 = 1020 字节不是 32 的倍数，DataCopy 直接触发对齐异常，且少搬运了最后一个元素。",
+    "fix": "DataCopy 的第三个参数是元素个数而非末位下标，改为 DataCopy(xLocal, xG[offset], curLen);。"
+  },
+  {
+    "id": "r2",
+    "title": "Compute 误将已消费的输入张量重新 EnQue 而非释放",
+    "source_ref": "ConsumeTiles 输入消费后及时释放",
+    "scenario": "下面这段 Compute 函数在单 tile 时看似没报错，但只要块内有第 2 个 tile 就会把队列塞爆或读出脏数据。找出写错队列操作的那一行。",
+    "start_line": 30,
+    "code": "void Compute(uint32_t curLen) {\n    LocalTensor<float> xLocal = inQueueX.DeQue<float>();\n    LocalTensor<float> yLocal = inQueueY.DeQue<float>();\n    LocalTensor<float> zLocal = outQueueZ.AllocTensor<float>();\n    Add(zLocal, xLocal, yLocal, curLen);\n    outQueueZ.EnQue(zLocal);\n    inQueueX.FreeTensor(xLocal);\n    inQueueY.EnQue(yLocal);\n}",
+    "categories": [
+      "32B 对齐违规",
+      "队列槽位泄漏",
+      "数值精度"
+    ],
+    "bug_lines": [
+      37
+    ],
+    "category": "队列槽位泄漏",
+    "trigger": "任意包含 2 个及以上 tile（blockLength > tileLength）的输入张量。",
+    "impact": "yLocal 未通过 FreeTensor 归还，反而被再次塞回 inQueueY，导致下一轮 CopyIn 申请不到空闲槽位（死锁/溢出）或 Compute 读到上一轮旧数据。",
+    "fix": "将第 37 行改为 inQueueY.FreeTensor(yLocal);，确保每个 DeQue 出来的本地张量都在消费完毕后成对 FreeTensor。"
+  }
+]

@@ -1,0 +1,48 @@
+[
+  {
+    "id": "q1",
+    "type": "choice",
+    "prompt": "在 KernelLeakyRelu 中，inQueueX 和 outQueueY 均采用 BUFFER_NUM=2 双缓冲，另有 posBuf 和 negBuf 两块单缓冲 TBuf，所有数据均为 float（4 字节）。当单 tile 元素数为 T 时，单核总 UB 占用为多少字节？",
+    "options": [
+      "16 × T 字节",
+      "20 × T 字节",
+      "24 × T 字节",
+      "32 × T 字节"
+    ],
+    "answer": "C",
+    "explain": "inQueueX 占 2×4T=8T，outQueueY 占 2×4T=8T，posBuf 占 4T，negBuf 占 4T，合计 8T+8T+4T+4T = 24T 字节。按 910B 192 KiB（196,608 B）红线反推，T 最大不超过 8,192。"
+  },
+  {
+    "id": "q2",
+    "type": "choice",
+    "prompt": "对于长度为 N = 1003 的 float 张量，启动 4 个 AI Core 并按 32B（8 元素）对齐规则切分后，最后第 3 号核实际拿到的元素个数与起始偏移分别是多少？",
+    "options": [
+      "长度 250，偏移 753（不对齐）",
+      "长度 235，偏移 768（起点 32B 对齐，尾部用 DataCopyPad）",
+      "长度 240，偏移 768（多补 5 个 0 一起写回 GM）",
+      "长度 251，偏移 752（全部用 DataCopy）"
+    ],
+    "answer": "B",
+    "explain": "ceil(1003/8)=126 块，ceil(126/4)=32 块 → blockLength=256。前 3 核处理 [0,256)、[256,512)、[512,768)，第 3 号核从 32B 对齐的 768 出发处理剩余 1003-768=235 个元素，并用 DataCopyPad 避免写穿尾界。"
+  },
+  {
+    "id": "q3",
+    "type": "choice",
+    "prompt": "在 Compute 中依次执行 Relu(pos, x, n)、Sub(neg, x, pos, n)、Muls(neg, neg, alpha, n)、Add(y, pos, neg, n) 时，为什么需要在相邻指令之间插入 PipeBarrier<PIPE_V>()？",
+    "options": [
+      "用来等待 MTE2 把数据从 GM 搬进 UB",
+      "用来同步多个不同 AI Core 之间的内存",
+      "防止同一 Vector 流水线上后一条指令在上一条写完 pos/neg 前就提前读取（同流水线 RAW 冒险）",
+      "用来把数据从 float 自动转换成 half"
+    ],
+    "answer": "C",
+    "explain": "PipeBarrier<PIPE_V>() 专门保证同一 PIPE_V 流水线上前后有数据依赖的向量指令严格按序完成写后再读；跨流水线（MTE2↔V）同步用 TQue 或 SetFlag/WaitFlag，跨核同步用 CrossCoreSetFlag。"
+  },
+  {
+    "id": "q4",
+    "type": "text",
+    "prompt": "为什么在搬出非 32B 对齐尾块（例如最后剩 3 个 float）时，不能为了继续使用 DataCopy 而把长度向上凑整到 8 个 float 写回 GM？请说明后果及正确做法。",
+    "answer": "向上凑整到 8 个 float 会向 GM 额外写入 5 个元素（20 字节），直接覆盖输出张量末尾之后的相邻显存（造成内存踩踏或段错误）。正确做法是在尾块分支调用 DataCopyPad(yG[offset], yLocal, curLen)，精确只写回 curLen=3 个有效元素。",
+    "explain": "读入尾块多读几个字节在有 padding 空间时或许还能掩盖，但写回 GM 时多写 1 个字节都会破坏真实输出内存布局。因此非 32B 对齐尾块必须走 DataCopyPad。"
+  }
+]
