@@ -1,14 +1,8 @@
 {
   "id": "71-samples-kernel-launch-tiling",
-  "title": "01｜CANN-Samples 经典入门：KernelLaunch / Tiling 结构体与 SinhCustom 数学算子",
+  "title": "01｜核函数拉起与多项式算子：KernelLaunch 与 SinhApprox",
   "order": 71,
   "category": "CANN-Samples 实战",
-  "tags": [
-    "CANN-Samples",
-    "Ascend C",
-    "TilingData",
-    "SinhCustom",
-    "双缓冲"
-  ],
-  "summary": "紧扣华为官方 CANN-Samples 0_introduction（AddCustom / SinhCustom）：吃透 KernelLaunch 与 FrameworkLaunch 工程结构、Host→Device TilingData 切分契约，并用 Ascend C 基础向量指令组合 5 阶泰勒多项式实现双缓冲 SinhApprox 算子。"
+  "tags": ["CANN-Samples", "Ascend C", "TilingData", "SinhCustom", "双缓冲"],
+  "summary": "结合 CANN-Samples 中的 AddCustom 与 SinhCustom，梳理 KernelLaunch 与 FrameworkLaunch 结构差异，并实现带双缓冲的五阶泰勒 SinhApprox 算子。"
 }

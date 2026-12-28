@@ -1,15 +1,8 @@
 {
   "id": "64-ascendc-cube-matmul-fixpipe",
-  "title": "04｜迈入 Cube 矩阵世界：L1/L0/L0C、Mmad、Fixpipe 与 1 AIC : 2 AIV 协作",
+  "title": "04｜Cube 矩阵乘、Fixpipe 与异构跨核协作",
   "order": 64,
   "category": "CANN 新手成长",
-  "tags": [
-    "Ascend C",
-    "Cube",
-    "Mmad",
-    "Fixpipe",
-    "DEQF16",
-    "CrossCore"
-  ],
-  "summary": "掌握昇腾 910B 达芬奇核心的灵魂：L1/L0A/L0B/L0C 五级存储账本、INT8 Mmad 分 K 累加、Fixpipe DEQF16 随路量化与 1 AIC : 2 AIV 防死锁环形协作。"
+  "tags": ["Ascend C", "Cube", "Mmad", "Fixpipe", "DEQF16", "CrossCore"],
+  "summary": "学习昇腾 910B 的 L1、L0A、L0B、L0C 五级片上存储、分 K 累加 Mmad、Fixpipe DEQF16 随路量化以及 1 AIC 对 2 AIV 环形工作区跨核同步。"
 }

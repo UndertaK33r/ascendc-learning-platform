@@ -1,14 +1,8 @@
 {
   "id": "75-samples-dynamic-shape-best-practices",
-  "title": "05｜CANN-Samples 工程最佳实践：动态 Shape、TilingKey 分发与算子工程化交付",
+  "title": "05｜动态形状算子工程化：TilingKey、控核与 aclnn 工作区",
   "order": 75,
   "category": "CANN-Samples 实战",
-  "tags": [
-    "CANN-Samples",
-    "动态 Shape",
-    "TilingKey",
-    "aclnn Workspace",
-    "算子工程化"
-  ],
-  "summary": "吃透 CANN-Samples 2_features 与 4_best_practices 工程化交付规范：掌握位编码 TilingKey 模板分发、动态 Shape 大小核均衡拆分、aclnn 两段式 Workspace 对齐契约与完整算子工程目录模板。"
+  "tags": ["CANN-Samples", "动态 Shape", "TilingKey", "aclnn Workspace", "算子工程化"],
+  "summary": "介绍动态形状算子交付中的位编码 TilingKey 编译期分发、小输入控核与大小核均衡拆分，以及 aclnn 两段式 512 B 工作区对齐规则。"
 }

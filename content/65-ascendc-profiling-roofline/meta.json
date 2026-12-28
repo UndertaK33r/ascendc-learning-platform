@@ -1,13 +1,8 @@
 {
   "id": "65-ascendc-profiling-roofline",
-  "title": "05｜msprof 性能剖析与 Roofline：看懂 aic_mte2 / pipe_time 与瓶颈定位",
+  "title": "05｜性能剖析与 Roofline 模型：msprof 指标与瓶颈定位",
   "order": 65,
   "category": "CANN 新手成长",
-  "tags": [
-    "msprof",
-    "Roofline",
-    "瓶颈定位",
-    "A/B 评测"
-  ],
-  "summary": "掌握昇腾 910B msprof 核心计数器、GMM Roofline 工作区账本、假设否证与交错 A-B-B-A 性能验真。"
+  "tags": ["msprof", "Roofline", "瓶颈定位", "A/B 评测"],
+  "summary": "结合分组量化矩阵乘案例，学习昇腾 910B 的 msprof 核心计数器、Roofline 工作区流量核算、假设否证方法与交错 A-B-B-A 性能测试。"
 }

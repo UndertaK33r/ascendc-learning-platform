@@ -1,14 +1,8 @@
 {
   "id": "62-ascendc-tiling-and-ub",
-  "title": "02｜Host Tiling 与双缓冲实战：把 192 KiB UB 压榨到极限而不溢出",
+  "title": "02｜Host Tiling、双缓冲与非对齐尾块处理",
   "order": 62,
   "category": "CANN 新手成长",
-  "tags": [
-    "Ascend C",
-    "Host Tiling",
-    "Double Buffer",
-    "DataCopyPad",
-    "UB 预算"
-  ],
-  "summary": "掌握 Host Tiling 切分公式、BUFFER_NUM=2 双缓冲流水重叠、TBuf 中间缓冲 UB 账本核算，以及用 DataCopyPad 优雅处理非 32B 对齐尾块。"
+  "tags": ["Ascend C", "Host Tiling", "Double Buffer", "DataCopyPad", "UB 预算"],
+  "summary": "学习 Host Tiling 切分公式、BUFFER_NUM=2 双缓冲预取流水、TBuf 临时空间 UB 核算，以及使用 DataCopyPad 安全处理非 32B 对齐尾块。"
 }

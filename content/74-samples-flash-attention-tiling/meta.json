@@ -1,15 +1,8 @@
 {
   "id": "74-samples-flash-attention-tiling",
-  "title": "04｜CANN-Samples 大模型经典：FlashAttentionScore 分块 Online Softmax 与 UB 驻留",
+  "title": "04｜分块注意力算子：FlashAttentionScore 与 Online Softmax",
   "order": 74,
   "category": "CANN-Samples 实战",
-  "tags": [
-    "CANN-Samples",
-    "FlashAttention",
-    "Online Softmax",
-    "UB 驻留",
-    "Causal Mask",
-    "Ascend C"
-  ],
-  "summary": "拆解 CANN-Samples / ops-transformer 中 FlashAttentionScore 的核心算子思想：用 Online Softmax 将 S×S 分数矩阵锁死在 192 KiB UB 内流式归约，结合因果掩码块跳过与昇腾 910B 1 AIC : 2 AIV 协同流水彻底打破 Attention HBM 墙。"
+  "tags": ["CANN-Samples", "FlashAttention", "Online Softmax", "UB 驻留", "Causal Mask", "Ascend C"],
+  "summary": "解析 FlashAttentionScore 如何通过 Online Softmax 将分块中间结果留在 192 KiB UB 内完成归约，并结合因果掩码跳过无效分块。"
 }

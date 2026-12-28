@@ -1,45 +1,44 @@
-# 00｜CANN 算子求职全景、全网精选资料库与 12 周成长路线
+# 00｜CANN 算子学习路线与公开资料整理
 
-> 本课浓缩 CANN 算子开发求职靶点、可点击资料表与 12 周执行路线，帮你把精力集中在面试真问的工程能力上。
+本课整理 CANN 与 Ascend C 相关的官方文档、开源仓库、免费算力渠道以及配套课程的学习顺序。对于刚开始接触昇腾算子开发的同学，建议先了解核心能力要求，再按阶段结合代码练习逐步推进，避免过早陷入零散的 API 细节。
 
-## 一、目标岗位版图与能力分层
+## 一、目标岗位与能力要求
 
-转向 **CANN 算子开发 / 异构计算性能优化**，核心目标分为三阵营：**华为计算产品线 / 海思**（[华为校招官网](https://career.huawei.com)，第一志愿 `ICT 产品与解决方案 → 计算产品线`）、**互联网大模型算子/推理组**（[字节 AI 算力基础设施](https://jobs.bytedance.com/campus/position/7664443138685667637/detail)、[阿里云](https://careers.aliyun.com/off-campus/position-detail?positionId=100012603001&lang=zh)、[腾讯招聘](https://careers.tencent.com)）以及**国产 AI 芯片厂**（沐曦 MACA、壁仞、燧原、寒武纪 BANG-C）。
+CANN 算子开发与异构计算性能优化岗位主要集中在三类团队：首先是华为计算产品线与海思，相关校招入口见[华为校招官网](https://career.huawei.com)，通常对应 ICT 产品与解决方案下的计算产品线；其次是互联网大模型算子与推理团队，例如[字节 AI 算力基础设施](https://jobs.bytedance.com/campus/position/7664443138685667637/detail)、[阿里云](https://careers.aliyun.com/off-campus/position-detail?positionId=100012603001&lang=zh)与[腾讯招聘](https://careers.tencent.com)；最后是沐曦、壁仞、燧原、寒武纪等国产 AI 芯片公司。
 
-| 档位 | 核心能力要求 | 校招自查红线 |
-|---|---|---|
-| **必备（过初筛与一面）** | 现代 C/C++、算法机考、体系结构（Cache/SIMD/Roofline）、达芬奇 AIC/AIV 分离与 Ascend C Tiling、经典算子原理（GEMM/Softmax/FlashAttention/A8W8） | 合书画出 910B 存储金字塔（L1 512 KiB / L0A&B 64 KiB / L0C 256 KiB / UB 192 KiB）与 7 条流水；机考稳定 Medium AC |
-| **加分（拿 SP/SSP）** | `msprof op` / `simulator` 性能归因、`msSanitizer` 除虫、精读官方开源算子库与 CATLASS、双生态对照（Ascend C + Triton/CUDA） | 拿出“基线 → 瓶颈指标 → 改动 → 精度/性能对比”的 E3/E4 可复现证据，并能复盘失败尝试 |
-| **避坑（高危踩坑）** | ❌ 只靠 AI 生成代码却讲不清同步/字节账本；❌ 按纯后端（Java/MySQL）思路备考；❌ 简历只写竞赛奖项却无量化口径 | 写进简历的每条优化必须经得起 3 层技术追问 |
+| 档位 | 核心能力要求 | 自查标准 |
+| --- | --- | --- |
+| 必备 | 现代 C/C++、算法机考、体系结构基础、达芬奇 AIC/AIV 分离架构、Ascend C Tiling 与经典算子原理 | 合上文档能够画出 910B 片上存储结构与主要流水线，机考能稳定完成中等难度题目 |
+| 进阶 | `msprof op` 与仿真器性能归因、`msSanitizer` 调试、官方开源算子库与 CATLASS 阅读、Triton 或 CUDA 对照 | 能给出基线、瓶颈指标、修改方案以及精度和性能对比记录，并能解释失败的尝试 |
+| 常见误区 | 仅依赖工具生成代码却无法解释同步与内存容量、按纯业务后端思路准备、简历只写竞赛奖项而无量化口径 | 写进简历的每项优化都应能经受多层技术追问 |
 
 ![昇腾 910B 达芬奇分离架构：1 AIC : 2 AIV、五级片上存储与 7 条异步流水线](/media/diagrams/01-davinci-910b-arch.svg)
 
-## 二、全网精选资料分层表（新手 → 进阶 → 专家）
+## 二、公开资料分层整理
 
-> 2025–2026 年 CANN 核心算子库已开源至 **GitCode `cann` 组织**，请以 **Ascend C + CANN 8.x/9.x** 体系为主，不再投入旧版 TBE。
+近年来 CANN 的核心算子库已逐步迁往 GitCode 的 `cann` 组织。当前学习应以 Ascend C 与 CANN 8.x/9.x 体系为主，不再把时间花在旧版 TBE 上。
 
-| 阶段 | 类型 | 核实入口（点击直达） | 精读与实战用法 |
-|---|---|---|---|
-| **新手起步** | 官方文档 | [CANN 社区版最新 Ascend C 指南](https://www.hiascend.com/document/detail/zh/CANNCommunityEdition/latest/programug/Ascendcopdevg/docs/zh/guide) · [昇腾文档中心](https://www.hiascend.com/document) · [Ascend C 开发指南 (9.0)](https://www.hiascend.com/document/detail/zh/canncommercial/900/opdevg/Ascendcopdevg/atlas_ascendc_10_0001.html) · [CANN 9.1 总览](https://www.hiascend.com/document/detail/zh/canncommercial/910/overview/index.html) | 先啃编程模型、Tiling 与 CPU/NPU 孪生调试三章，其余当字典按需检索 |
-| **新手起步** | 样例与课程 | [Ascend/samples](https://gitee.com/ascend/samples) · [cann-samples](https://gitcode.com/cann/cann-samples) · [B 站「昇腾CANN」](https://space.bilibili.com/1190614918) · [昇腾学习中心](https://www.hiascend.com/developer/learning-center) | 1.5x 刷 CANN 训练营录播，跑通 `AddCustom` 与基础 `MatmulCustom` |
-| **免费算力** | NPU & 仿真 | [华为开发者空间](https://developer.huaweicloud.com/space) · [OpenI 启智](https://openi.pcl.ac.cn) · [CANN 训练营](https://www.hiascend.com/developer/cann-camp) · [ModelArts](https://www.huaweicloud.com/product/modelarts) · [赛事专区](https://www.hiascend.com/developer/contests) | 开发者空间 + OpenI 领 910B 免费算力；无卡时用 CPU 孪生 + `msSanitizer` + `msprof op simulator` 查逻辑和流水气泡 |
-| **进阶源码** | 生产级算子库 | [cann/ops-math](https://gitcode.com/cann/ops-math) · [cann/ops-nn](https://gitcode.com/cann/ops-nn) · [triton-ascend](https://github.com/Ascend/triton-ascend) · [Ascend/pytorch](https://gitee.com/ascend/pytorch) | 精读 `op_host`（Tiling/分核）+ `op_kernel`（流水/对齐）+ `test/golden.py` |
-| **专家深水** | 融合与模板 | [ops-transformer](https://gitcode.com/cann/ops-transformer) · [cann/catlass](https://gitcode.com/cann/catlass)（[文档](https://catlass.readthedocs.io)） · [vllm-ascend](https://github.com/vllm-project/vllm-ascend) · [cann-recipes-infer](https://gitcode.com/cann/cann-recipes-infer) | 对照精读 GroupedMatmul / FlashAttention，掌握 CATLASS 白盒矩阵模板 |
-| **调优与面经** | 工具与复盘 | [msprof-analyze](https://github.com/Ascend/msprof-analyze) · [mstt 精度工具](https://gitee.com/ascend/mstt) · [E0–E5 作品集标准](https://github.com/open-infra-ai/open-infra-ai/blob/master/docs/portfolio-graduation-and-interview-proof.md) · [华为海思面经](https://www.nowcoder.com/discuss/899808901892239360) | 学会读 `aic_mte2_ratio` / `trace.json`，按证据等级写简历 |
+| 阶段 | 类型 | 入口链接 | 使用建议 |
+| --- | --- | --- | --- |
+| 入门起步 | 官方文档 | [CANN 社区版 Ascend C 指南](https://www.hiascend.com/document/detail/zh/CANNCommunityEdition/latest/programug/Ascendcopdevg/docs/zh/guide) · [昇腾文档中心](https://www.hiascend.com/document) · [Ascend C 9.0 开发指南](https://www.hiascend.com/document/detail/zh/canncommercial/900/opdevg/Ascendcopdevg/atlas_ascendc_10_0001.html) · [CANN 9.1 总览](https://www.hiascend.com/document/detail/zh/canncommercial/910/overview/index.html) | 先通读编程模型、Tiling 与 CPU/NPU 孪生调试章节，其余部分按需检索 |
+| 入门起步 | 样例与课程 | [Ascend/samples](https://gitee.com/ascend/samples) · [cann-samples](https://gitcode.com/cann/cann-samples) · [B 站「昇腾CANN」](https://space.bilibili.com/1190614918) · [昇腾学习中心](https://www.hiascend.com/developer/learning-center) | 结合训练营视频跑通 `AddCustom` 与基础 `MatmulCustom` |
+| 算力环境 | 真机与仿真 | [华为开发者空间](https://developer.huaweicloud.com/space) · [OpenI 启智](https://openi.pcl.ac.cn) · [CANN 训练营](https://www.hiascend.com/developer/cann-camp) · [ModelArts](https://www.huaweicloud.com/product/modelarts) · [赛事专区](https://www.hiascend.com/developer/contests) | 优先通过开发者空间和 OpenI 申请免费算力；无卡时用 CPU 调试、`msSanitizer` 与指令仿真器先排除逻辑和流水问题 |
+| 进阶源码 | 开源算子库 | [cann/ops-math](https://gitcode.com/cann/ops-math) · [cann/ops-nn](https://gitcode.com/cann/ops-nn) · [triton-ascend](https://github.com/Ascend/triton-ascend) · [Ascend/pytorch](https://gitee.com/ascend/pytorch) | 重点阅读 `op_host` 的切分逻辑、`op_kernel` 的同步与对齐，以及配套的 `golden.py` |
+| 深化专题 | 融合与模板 | [ops-transformer](https://gitcode.com/cann/ops-transformer) · [cann/catlass](https://gitcode.com/cann/catlass) · [CATLASS 文档](https://catlass.readthedocs.io) · [vllm-ascend](https://github.com/vllm-project/vllm-ascend) · [cann-recipes-infer](https://gitcode.com/cann/cann-recipes-infer) | 对照精读 GroupedMatmul 与 FlashAttention，了解分层矩阵模板设计 |
+| 调优复盘 | 工具与经验 | [msprof-analyze](https://github.com/Ascend/msprof-analyze) · [mstt 精度工具](https://gitee.com/ascend/mstt) · [作品集证据标准](https://github.com/open-infra-ai/open-infra-ai/blob/master/docs/portfolio-graduation-and-interview-proof.md) · [相关面经参考](https://www.nowcoder.com/discuss/899808901892239360) | 学会解读 `aic_mte2_ratio` 与 `trace.json`，用可复现数据整理项目经历 |
 
-![CANN 社区版 Ascend C 算子端到端 6 步开发闭环](/media/diagrams/02-cann-dev-workflow.svg)
+![CANN 社区版 Ascend C 算子端到端 6 步开发流程](/media/diagrams/02-cann-dev-workflow.svg)
 
-## 三、12 周路线与本平台课程联动
+## 三、十二周学习路线与本仓库课程对应
 
-围绕 CANN 算子开发与异构计算性能优化，按四阶段推进本仓全部 15 节课程：
+可以将本仓库的 15 节课程分为四个阶段逐步推进。第一阶段为第 1 至第 3 周，先完成 60 至 63 课，掌握 GM 与 UB 的数据流、Host Tiling、双缓冲、`DataCopyPad` 尾块搬运以及 `TBuf` 显式事件同步，同时开通云端算力环境，独立完成一个带尾块对齐和双缓冲的向量算子并通过 `msSanitizer` 检查。
 
-1. **W1–W3（筑基跑通）**：学完 **`60–63` 课**，打牢 GM/UB、Host Tiling、双缓冲、`DataCopyPad` 与 `TBuf` 显式同步。开通开发者空间/OpenI，独立手写 1 个带尾块对齐 + Double Buffer 的 Vector 融合算子，过 `msSanitizer` 零报错。
-2. **W4–W6（Cube 与融合）**：完成 **`64–66` 与 `68` 课**，掌握 L1/L0/L0C、`Mmad`、`Fixpipe`、`1 AIC : 2 AIV` 防死锁握手、精度对拍与官方指南工具链，对照 `ops-transformer` 手写 1 个带 Golden 对拍的 Tiled Matmul。
-3. **W7–W9（CANN-Samples 实战与 Profiling）**：完成 **`70–75` 课**，贯通 `SinhCustom`、`RMSNorm`、`MatmulLeakyReluCustom`、`FlashAttentionScore` 与 `TilingKey` 分发；用 `msprof op` / `simulator` 做至少 **3 轮定向优化**并留存对比日志。
-4. **W10–W12（简历、机考与冲刺）**：复盘 **`67` 课**高频白板题与项目讲法；每日 2 题 LeetCode Medium + 每周 2 次 C++/算子手撕，完成 3 轮模拟面并整理 1 个可复现的算子作品集。
+第二阶段为第 4 至第 6 周，学习 64 至 66 课以及 68 课，理解 L1、L0A、L0B、L0C 五级片上存储、`Mmad` 与 `Fixpipe` 的配合方式、AIC 与双 AIV 的跨核同步、精度对拍以及官方工具链的使用，并对照 `ops-transformer` 手写一个带参考对拍的分块矩阵乘。
 
-## 四、每日学习与代码审视习惯
+第三阶段为第 7 至第 9 周，进入 70 至 75 课的 CANN-Samples 实战，依次练习 `SinhApprox`、`RMSNorm`、`MatmulLeakyReluCustom`、`FlashAttentionScore` 与 `TilingKey` 动态分发，并借助 `msprof op` 或仿真器记录至少三轮有对照数据的优化实验。
 
-- **每日 1 笔硬件账本（15 分钟）**：看任何 Ascend C 代码前先手算三数——单核任务量、片上容量 × `BUFFER_NUM` 占几 KB、单次 MTE2 是否满足 32B/512B 对齐与 ≥16KB。
-- **每周 1 次 6 步静态审视**：对照契约边界 → 类型指针宽度 → 片上容量与对齐 → 同步配对 → 低精度溢出 → 可证伪基准，逐项审视自己或 AI 生成的代码。
-- **每次优化记一条实验日志**：记录 `Commit → 假设 → 指标变化（us / mte2_ratio / 误差）→ 留或弃`。真实数据与失败复盘，是面试中最有说服力的工程证据。
+第四阶段为第 10 至第 12 周，结合第 67 课梳理常见原理推导和项目表述方式，保持每周算法与 C++ 编码练习，整理一个结构清晰、数据可复现的算子作品集。
+
+## 四、日常学习与代码审视习惯
+
+日常阅读任何 Ascend C 代码前，建议先花十几分钟算清三笔账：单核分到的任务量、片上缓冲乘以双缓冲份数后的总字节数，以及单次 MTE2 搬运是否满足 32B 对齐和合理的连续长度。每周可以抽一次时间按固定顺序做静态检查，依次核对契约边界、指针与数据类型宽度、片上容量与对齐、同步信号配对、低精度舍入与溢出以及测试基准是否可证伪。每次尝试优化后都记录代码版本、假设、指标变化和取舍结论，这样沉淀下来的实证记录和失败复盘，比单纯堆砌概念更有说服力。

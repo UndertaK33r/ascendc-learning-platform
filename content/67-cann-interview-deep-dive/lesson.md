@@ -1,51 +1,49 @@
-# 07｜CANN 算子岗求职面试冲刺：高频深挖、项目讲法与白板推导
+# 07｜算子开发高频原理推导与技术复盘
 
-华为海思/计算产品线 CANN 算子岗及大厂 AI 芯片岗的面试，最爱抓着简历里的一个数字或一行代码连追三层到底层账本。这一课沉淀**五大白板深挖模板**、**坦诚零越级的项目讲法**和白板手算验算器。
+CANN 算子开发与 AI 芯片相关技术面试通常不会停留在概念名词上，而是会顺着简历中的某个指标或某段实现连续追问底层容量、对齐和同步细节。本课整理五个常见推导主题以及项目复盘表达方式，并配套两个用于核验手算结果的 Python 小工具。
 
-## 一、五大高频白板推导题与追问漏斗
+## 一、五个常见原理推导主题
 
-每题坚持**“一句结论 → 机制/公式 → 代价与边界”**三段式，提前准备到第三层追问：
+讨论每个主题时，建议按照结论、底层机制、代价与边界三个层次依次展开。
 
-### 1. 达芬奇架构 vs GPU CUDA 对照
-| 维度 | 昇腾 910B（达芬奇架构） | NVIDIA GPU（CUDA） | 深挖破局点 |
-|---|---|---|---|
-| 计算核 | `1 AIC : 2 AIV` 分离核（Cube 矩阵 / Vector 后处理） | SM 内统一托管 CUDA Core + TensorCore | AIC→AIV 常经 GM 工作区交接，由此催生 `HalfC` |
-| 片上存储 | 显式三级：`L1(512K) / L0A(64K) / L0B(64K) / L0C(256K) / UB(192K)` | `SharedMem` + 隐式 `L1/L2 Cache` | 省掉大面积 Cache 给确定性算力，分块复杂度前移给开发者 |
-| 搬运同步 | 显式 `MTE1/2/3 + Fixpipe` 与 `HardEvent / CrossCoreSetFlag` | Warp 隐藏延迟 + 硬件记分牌 / `TMA+mbarrier` | 少一条事件即竞态或死锁，必给每块缓冲标清“最后读者” |
+### 1. 达芬奇架构与 GPU CUDA 的差异
+
+| 维度 | 昇腾 910B 达芬奇架构 | NVIDIA GPU CUDA | 常见追问点 |
+| --- | --- | --- | --- |
+| 计算单元 | 1 AIC 与 2 AIV 物理分离，分别处理矩阵和向量 | SM 内同时托管 CUDA Core 与 TensorCore | AIC 到 AIV 常需经 GM 工作区交接，进而产生 `HalfC` 等带宽优化需求 |
+| 片上存储 | 显式划分 L1 512K、L0A 64K、L0B 64K、L0C 256K、UB 192K | SharedMem 搭配隐式 L1/L2 Cache | 减少大面积隐式缓存换取确定性算力，但把分块责任前移给了开发者 |
+| 搬运同步 | 显式编排 MTE1/2/3、Fixpipe 与跨核事件 | 依靠 Warp 切换与硬件记分牌，新架构引入 TMA 与 mbarrier | 缺少一条同步信号即可导致竞态或死锁，需要明确每块缓冲的最后读者 |
 
 ### 2. 手推 Tiling 与 192 KiB UB 双缓冲上限
-对照 `910B 片上存储硬边界`，白板四步秒算 Vector Tiling：
-1. 核间切分：`block_elems = ceil(total_elems / num_cores)`，`active_cores = ceil(total_elems / block_elems)`；
-2. 单槽预算：`slot_budget = ub_limit // (buffers * copies)`（双缓冲 `buffers=2`、3 份 `copies=3` → `32768 B`）；
-3. **32B 向下取整对齐（最高频翻车点）**：`aligned_slot = (slot_budget // 32) * 32`，`max_tile_elems = aligned_slot // dtype_bytes`。若 `copies=5`，`196608 // 10 = 19660 B` 不向下对齐到 `19648 B`（`9824` FP16 元素），`DataCopy` 直接崩溃；
-4. 尾块收口：`tile_elems = min(block_elems, max_tile_elems)`，`tile_num = ceil(block_elems / tile_elems)`，末块字节非 32B 倍数须用 `DataCopyPad`。
 
-### 3. 1 AIC : 2 AIV 跨核死锁排查
-对照 `1 AIC : 2 AIV 空子核握手`：追问“为何前 4 个任务正常、第 5 个卡死？”——答 `SLOTS=4` 环形槽复用须收齐两个 AIV 回执；单行 `cols<=128` 时 `sub=1` 无活可干却漏发 `CrossCoreSetFlag`，第 5 槽复用槽 0 或末尾逆序 `drain`（回收最后 `min(issued, SLOTS)` 槽）必挂死。
+手推向量 Tiling 通常分四步。第一步做核间切分，`block_elems = ceil(total_elems / num_cores)`，`active_cores = ceil(total_elems / block_elems)`。第二步算单槽预算，`slot_budget = ub_limit // (buffers * copies)`；例如双缓冲 `buffers=2` 且同时驻留 `copies=3` 份时，单槽为 `32768 B`。第三步必须执行 32B 向下取整，即 `aligned_slot = (slot_budget // 32) * 32`，再除以 `dtype_bytes` 得到 `max_tile_elems`；例如 `copies=5` 时 `196608 // 10 = 19660 B`，若不向下对齐到 `19648 B`，`DataCopy` 就会发生对齐违规。第四步确定单核尾块，`tile_elems = min(block_elems, max_tile_elems)`，末块字节数不是 32 的倍数时改用 `DataCopyPad`。
 
-### 4. `HalfC` 带宽减半与误差分析
-对照 `HalfC 位移缩放`：$|acc| \le 16384K$，取最小 `shift` 使上界 $\le 32768$，Fixpipe 随路乘 $2^{-\text{shift}}$（`(127-shift)<<23`）转 FP16 写 GM，AIV 乘回 $2^{+\text{shift}}$，工作区双程从 `8MN` 砍至 `4MN`。**二层追问**：BF16 仅 7 位尾数且指数宽，经 FP16 中转会叠加下溢与双窄格式误差故禁开；缓存 `weightScale` 必须用 `loadScale && (r == rb)` 守护防重复乘 $2^{\text{shift}}$。
+### 3. 1 AIC 对 2 AIV 跨核死锁分析
+
+一个常见追问是为什么前 4 个任务正常完成，到第 5 个任务却卡住。以 4 槽环形缓冲 `SLOTS=4` 为例，复用槽 0 前 AIC 必须收齐两个 AIV 对槽 0 的回执。如果某单行任务只有 `sub=0` 有数据而 `sub=1` 为空区间，一旦 `sub=1` 提前 `continue` 却漏发 `CrossCoreSetFlag`，前 4 槽因为尚未发生回绕仍能看似推进，到了第 5 槽复用或末尾排空阶段就会永久等待。
+
+### 4. HalfC 带宽减半与精度边界
+
+在 `GroupedMatmulPerTokenQuant` 中，当 `K <= 8192` 且输入输出为 INT8 时，累加值绝对值不超过 `16384K`。选取最小的 `shift` 使缩放后的上界不超过 `32768`，让 Fixpipe 在写出途中乘以 `2^(-shift)` 转 FP16，AIV 读回后再乘回 `2^(+shift)`，就能把工作区双程流量从 `8MN` 减至 `4MN`。然而 BF16 的动态范围宽且仅 7 位尾数，经 FP16 中转会引入下溢和二次窄格式舍入误差，因此通常只在 FP16 输出路径启用。此外，若在循环内缓存 `weightScale`，必须用 `loadScale && (r == rb)` 限定仅加载一次，避免重复乘上缩放因子。
 
 ![HalfC IEEE-754 位域对照与 Fixpipe/AIV 缩放全链路图](/media/diagrams/13-halfc-ieee754-precision.svg)
 
-### 5. 串起 CPU/SIMD 优化与 NPU 算子开发的统一方法论
-- CPU/SIMD 优化：剖析多核负载失衡与访存等待，重划任务粒度并验证端到端延迟与数值一致性；
-- 昇腾 CANN：面对 `groupList` 偏斜与 1:2 协作，复用同一套**“算存储/带宽账本 → `msprof` 找瓶颈 → 假设驱动与交错 A/B 否证（如 `stepM` 反例）→ 严守边界正确性”**闭环。
+### 5. CPU/SIMD 与 NPU 算子优化的方法共性
+
+无论是端侧 CPU 上的 SIMD 调优还是昇腾 NPU 上的算子开发，底层思路是相通的：首先剖析多核负载失衡与访存等待，接着核算存储容量与带宽账本，再通过 `msprof` 或对应 profiler 定位瓶颈，最后用假设驱动和交错 A/B 测试验证改动，包括及时记录并否定未见效的参数假设，同时守住边界正确性。
 
 ![昇腾 910B Roofline 性能屋顶模型与 msprof 计数器诊断图](/media/diagrams/09-msprof-roofline-model.svg)
 
-## 二、简历项目 90 秒 / 10 分钟讲稿框架
+## 二、项目复盘的客观表述框架
 
-**红线：绝不越级吹嘘未测结论、只陈述能讲清底层机理与可复现证据的细节**，重点突出架构理解、静态审视与对抗性测试工程、以及实证/否证纪律。
+技术面试中应严格区分已经实测验证的结论与尚未验证的设想，只陈述自己能讲清机理并给出依据的部分。如果需要在 90 秒内简要介绍一个量化矩阵乘算子项目，可以依次说明四点：计算场景与主要难点，例如分组偏斜与工作区带宽限制；核心机制，如 `HalfC` 缩放与 1:2 环形槽同步；实际落地的工程验证，如静态检查清单、`0xA5` 哨兵与双门限边界测试及负结果复盘；最后明确交代测试口径是离线仿真还是真机实测。
 
-- **90 秒版**：① 算子场景与难点（910B 分组 A8W8、`groupList` 偏斜、工作区带宽瓶颈）；② 核心机制（手讲 `HalfC`、1:2 环形槽握手与 UB 账本）；③ 工程手段（6 步 Review Checklist、`0xA5`+双门限+6 类边界、`stepM` 否证复盘）；④ 诚实界定离线验证与实机口径。
-- **10 分钟版**：`1m` 角色与问题 → `2m` 硬件数据流与 Roofline → `2m` 最难正确性深挖（空子核死锁 / `r==rb`）→ `2m` 调试测试基建 → `2m` `stepM` 负结果复盘 → `1m` 与 CPU/SIMD 方法论贯通。
+如果面试官愿意展开到 10 分钟，可以把时间大致分配为：1 分钟交代角色与问题，2 分钟阐述硬件数据流与 Roofline 分析，2 分钟深挖一个最容易出错的正确性问题，2 分钟介绍调试与测试基建，2 分钟复盘一次被否证的优化假设，最后 1 分钟总结与 CPU/SIMD 优化之间的共性方法。
 
-## 三、实战练习
+## 三、本课练习
 
-本课练习共 8 条测试，在 `solution.py` 实现两个白板验算器：
+本课练习共 8 条测试，请在 `solution.py` 中实现两个推导验算函数。
 
-1. `whiteboard_tiling_solver(total_elems, dtype_bytes, num_cores, ub_limit=196608, buffers=2, copies=3)`：校验正整数、`dtype_bytes in (1,2,4,8)`、`ub_limit >= 32` 且 `ub_limit // (buffers * copies) >= 32`（否抛 `ValueError`）。返回 `block_elems`、`active_cores`、`last_core_elems`、`max_tile_elems`（32B 向下对齐后除以 `dtype_bytes`）、`tile_elems = min(block_elems, max_tile_elems)`、`tile_num`、`last_tile_elems`、`ub_used_bytes = ceil(tile_elems*dtype_bytes/32)*32*buffers*copies`、`needs_tail_pad = (last_tile_elems*dtype_bytes) % 32 != 0`。
-2. `estimate_cube_ai(M, K, N, in_bytes=1, out_bytes=2, peak_tflops=280.0, hbm_bw_gbs=1600.0)`：校验参数全 `> 0`（否抛 `ValueError`）。按白板单次 GEMM 计算 `flops = 2*M*K*N`、`bytes_moved = (M*K + K*N)*in_bytes + (M*N)*out_bytes`、`ai = flops / bytes_moved`、`ridge_point = (peak_tflops*1e12)/(hbm_bw_gbs*1e9)`、`is_compute_bound = ai >= ridge_point`（INT8→FP16 方阵满足 `AI = S/2`，`S >= 350` 过拐点）。
+首先是 `whiteboard_tiling_solver(total_elems, dtype_bytes, num_cores, ub_limit=196608, buffers=2, copies=3)`。校验参数均为正整数、`dtype_bytes` 属于 `(1, 2, 4, 8)`、`ub_limit >= 32` 且 `ub_limit // (buffers * copies) >= 32`，不合法时抛出 `ValueError`。返回 `block_elems`、`active_cores`、`last_core_elems`、`max_tile_elems`、`tile_elems`、`tile_num`、`last_tile_elems`、`ub_used_bytes` 与 `needs_tail_pad`，其中 `max_tile_elems` 按 32B 向下对齐再除以 `dtype_bytes`，`tile_elems = min(block_elems, max_tile_elems)`，`ub_used_bytes = ceil(tile_elems * dtype_bytes / 32) * 32 * buffers * copies`，`needs_tail_pad = (last_tile_elems * dtype_bytes) % 32 != 0`。
 
-**面试口诀** 白板账本秒手算，死锁精度讲机理；证据分层绝不夸，负果复盘最加分。
+其次是 `estimate_cube_ai(M, K, N, in_bytes=1, out_bytes=2, peak_tflops=280.0, hbm_bw_gbs=1600.0)`。校验参数全部大于 0，否则抛出 `ValueError`。按单次 GEMM 计算 `flops = 2 * M * K * N`、`bytes_moved = (M * K + K * N) * in_bytes + (M * N) * out_bytes`、`ai = flops / bytes_moved`、`ridge_point = (peak_tflops * 1e12) / (hbm_bw_gbs * 1e9)` 以及 `is_compute_bound = ai >= ridge_point`。对于 INT8 输入、FP16 输出的方阵，`AI = S / 2`，因此在默认参数下 `S >= 350` 才进入计算受限区。

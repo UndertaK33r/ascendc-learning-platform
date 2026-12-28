@@ -23,7 +23,7 @@
   {
     "id": "r2",
     "title": "GMM Roofline 漏算工作区双程流量误判成计算受限",
-    "source_ref": "GeometryCost 估算原版",
+    "source_ref": "GeometryCost 估算",
     "scenario": "在估算 1 AIC : 2 AIV 分离模式下 GMM 的算术强度时，该脚本对 M=4096, K=768, N=1024, E=4（未开 HalfC）判成了 compute_bound。找出漏算字节的那一行。",
     "start_line": 1,
     "code": "def gmm_roofline_bound(M, K, N, E, half_c=False):\n    flops = 2 * M * K * N\n    ws_bytes = (2 if half_c else 4) * M * N\n    total_bytes = M * K + E * K * N + 2 * M * N + ws_bytes\n    ai = flops / total_bytes\n    return \"compute_bound\" if ai >= 175.0 else \"memory_bound\"",

@@ -1,14 +1,8 @@
 {
   "id": "68-cann-official-guide-deep",
-  "title": "08｜CANN 社区版最新官方开发指南精读：SIMD/SIMT、API 分级与全工具链",
+  "title": "08｜CANN 社区版开发指南导读：编程模型、API 分级与工具链",
   "order": 68,
   "category": "CANN 新手成长",
-  "tags": [
-    "官方指南",
-    "SIMD/SIMT",
-    "API分级",
-    "msSanitizer",
-    "CANN社区版"
-  ],
-  "summary": "对标华为官方 CANNCommunityEdition/latest Ascend C 开发指南，系统拆解 SIMD vs SIMT、0/2/3级与高阶 API 选型、核型声明及官方调试全工具链。"
+  "tags": ["官方指南", "SIMD/SIMT", "API分级", "msSanitizer", "CANN社区版"],
+  "summary": "梳理 CANN 社区版 Ascend C 开发指南中的 SIMD 与 SIMT 模型差异、四层 API 选型、核型声明规则以及四步调试与剖析工具链。"
 }

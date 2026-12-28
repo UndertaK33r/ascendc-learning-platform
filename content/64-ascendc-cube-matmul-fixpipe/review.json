@@ -2,7 +2,7 @@
   {
     "id": "r1",
     "title": "单行任务时 AIV 空子核直接 continue 漏发回执导致死锁",
-    "source_ref": "ConsumeTiles 空子核补发回执原版",
+    "source_ref": "ConsumeTiles 空子核补发回执",
     "scenario": "开发者在 1 AIC : 2 AIV 协作里看到 rb >= re 觉得没数据可算就直接 continue，结果一跑 M=1 的测试用例就超时死锁。指出破坏跨核握手的那一行。",
     "start_line": 72,
     "code": "CrossCoreWaitFlag<2>(slot);\nuint32_t halfRows = (curRows + 1u) / 2u;\nuint32_t rb = (sub == 0u) ? 0u : halfRows;\nuint32_t re = (sub == 0u) ? halfRows : curRows;\nif (rb >= re) {\n    continue;\n}",
