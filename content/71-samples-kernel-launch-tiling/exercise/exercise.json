@@ -1,0 +1,8 @@
+{
+  "language": "ascendc",
+  "editable": [
+    "kernel.cpp"
+  ],
+  "timeout_sec": 35,
+  "entry": "tests.py"
+}

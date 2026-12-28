@@ -1,0 +1,12 @@
+{
+  "id": "43-tiling-parallel",
+  "title": "04｜Tiling 和多核：把活分给工人",
+  "order": 103,
+  "tags": [
+    "Ascend C",
+    "零基础",
+    "算子优化"
+  ],
+  "category": "Ascend C 入门",
+  "summary": "认识 tile、核数、尾块与通用分流。"
+}

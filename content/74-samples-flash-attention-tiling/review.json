@@ -1,0 +1,44 @@
+[
+  {
+    "id": "r1",
+    "title": "Online Softmax 合并新块时漏用 alpha 缩放旧输出累加器 O",
+    "source_ref": "CANN-Samples / ops-transformer FlashAttentionScore Online Softmax 更新链路",
+    "scenario": "开发者实现了分块 Online Softmax，单块（N <= Bc）测试全部通过，但一旦 N > Bc 且后续块出现更大分数时输出整体偏移。请找出未按新基准重缩放旧累加器就直接叠加新块贡献的那一行。",
+    "start_line": 62,
+    "code": "float mNew = (mBlk > mOld) ? mBlk : mOld;\nfloat alpha = (j == 0u) ? 0.0f : std::exp(mOld - mNew);\nlOld = alpha * lOld + lBlk;\n// blockOut 已算好当前块的 P_blk @ V_blk\nAdd(oLocal, oLocal, blockOut, D);\nmOld = mNew;",
+    "categories": [
+      "Online Softmax 漏缩放 O",
+      "全遮蔽块 NaN 毒化",
+      "UB 容量溢出",
+      "32B 对齐违规"
+    ],
+    "bug_lines": [
+      66
+    ],
+    "category": "Online Softmax 漏缩放 O",
+    "trigger": "任意 N > Bc 且后续 K/V 块出现比前面块更大的注意力分数（mBlk > mOld，导致 alpha < 1）的输入。",
+    "impact": "分母 lOld 按新基准 mNew 乘了 alpha 缩小，但分子 oLocal 仍停留在旧基准 mOld 上就直接加上了新块的 blockOut，最终 O / l 严重偏离精确 Softmax 且不会抛出任何运行时错误。",
+    "fix": "在第 66 行 Add 之前，当 j > 0 时先执行 Muls(oLocal, oLocal, alpha, D); PipeBarrier<PIPE_V>();，确保分子 O 与分母 l 使用完全一致的参考尺度 mNew。"
+  },
+  {
+    "id": "r2",
+    "title": "因果掩码未跳过右上三角全遮蔽块，对全 -inf 块求 exp 产生 NaN",
+    "source_ref": "CANN-Samples / ops-transformer FlashAttentionScore Causal Mask 块跳过",
+    "scenario": "开启 causal=true 后，第 0 行输出全变成了 NaN。开发者没有跳过右上三角全遮蔽块，而是统一填 -inf 后直接用块内最大值 mBlk 减 max 再求 exp。指出在全遮蔽块上直接触发 (-inf) - (-inf) = NaN 的那一行。",
+    "start_line": 40,
+    "code": "for (uint32_t j = 0u; j < N; j += Bc) {\n    uint32_t curBc = (N - j < Bc) ? (N - j) : Bc;\n    for (uint32_t k = 0u; k < curBc; ++k) {\n        if (causal && (j + k > r)) {\n            sLocal.SetValue(k, -std::numeric_limits<float>::infinity());\n        }\n    }\n    ReduceMax(reduceTmp, sLocal, curBc);\n    PipeBarrier<PIPE_ALL>();\n    float mBlk = reduceTmp.GetValue(0);\n    Adds(sLocal, sLocal, -mBlk, curBc);\n    for (uint32_t k = 0u; k < curBc; ++k) {\n        pLocal.SetValue(k, std::exp(sLocal.GetValue(k)));\n    }\n}",
+    "categories": [
+      "全遮蔽块 NaN 毒化",
+      "Online Softmax 漏缩放 O",
+      "流水线 RAW 冒险",
+      "多核越界"
+    ],
+    "bug_lines": [
+      50
+    ],
+    "category": "全遮蔽块 NaN 毒化",
+    "trigger": "开启 causal=true 且存在整块被遮蔽的右上三角块（例如 r = 0、Bc = 4、进入第 2 块 j = 4 时 sLocal 全为 -inf）。",
+    "impact": "全 -inf 块经 ReduceMax 后得到 mBlk = -inf，第 50 行 Adds 计算 (-inf) + (+inf) = NaN，随后的 std::exp(NaN) 将 NaN 写入 lBlk 与 O，毒化整行输出并白白浪费约 50% 的搬运和计算。",
+    "fix": "在循环前按全局行号截断有效列数 uint32_t validN = causal ? std::min(N, r + 1u) : N;，循环条件改为 j < validN（且 curBc = std::min(Bc, validN - j)），彻底跳过右上三角全遮蔽块并在对角块仅处理可见列。"
+  }
+]

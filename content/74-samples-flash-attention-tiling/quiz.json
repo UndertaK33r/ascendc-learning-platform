@@ -1,0 +1,48 @@
+[
+  {
+    "id": "q1",
+    "type": "choice",
+    "prompt": "在昇腾 910B（单 AIV 核 UB = 192 KiB）上计算单头序列长度 M = N = 4096 的 FP32 注意力分数矩阵 S，以下哪项数据核算最准确？",
+    "options": [
+      "单头 S 占 64 MiB（约为 192 KiB UB 的 341 倍），非融合实现需 4 趟 O(S²) HBM 访存，必须靠分块 Online Softmax 驻留 UB",
+      "单头 S 占 16 MiB，拆成 2 个 AIV 核后刚好能全量放进 UB",
+      "单头 S 占 64 KiB，可以直接常驻 UB，FlashAttention 只是为了减少矩阵乘 FLOPs",
+      "单头 S 占 64 MiB，但只要开启双缓冲就能直接装进 192 KiB UB"
+    ],
+    "answer": "A",
+    "explain": "4096 × 4096 × 4 B = 67,108,864 B = 64 MiB，而 910B 单核 UB 仅 192 KiB（196,608 B），相差约 341.3 倍。标准实现写 S、读 S、写 P、读 P 共 4 趟 O(S²) HBM 搬运；FlashAttention 的核心就是分块流式驻留 UB 省掉这 4 趟 HBM 流量。"
+  },
+  {
+    "id": "q2",
+    "type": "choice",
+    "prompt": "Online Softmax 处理完块 0 后状态为 m_old = 2.0、l_old = 1.5、O_old = [3.0, 1.5]。块 1 到来后测得块内最大值 m_blk = 2.0 + ln(2) ≈ 2.6931。合并块 1 前，缩放系数 α 以及重缩放后的旧状态 (α·l_old, α·O_old) 应为多少？",
+    "options": [
+      "α = 2.0，旧状态放大为 l = 3.0、O = [6.0, 3.0]",
+      "α = 0.5，只需把 l_old 缩为 0.75，O_old 保持 [3.0, 1.5] 不变",
+      "α = 0.5，l_old 与 O_old 必须同乘 α，变为 l = 0.75、O = [1.5, 0.75]",
+      "α = 1.0，因为块 1 的最大值已经覆盖了块 0，无需调整旧状态"
+    ],
+    "answer": "C",
+    "explain": "m_new = max(2.0, 2.0 + ln 2) = 2.0 + ln 2，因此 α = exp(m_old - m_new) = exp(-ln 2) = 0.5。旧的 l_old 与 O_old 都是以 e^{m_old} 为基准累积的，换到新基准 e^{m_new} 时分子 O 与分母 l 必须同乘 α = 0.5，否则最终 O/l 会偏离精确 Softmax。"
+  },
+  {
+    "id": "q3",
+    "type": "choice",
+    "prompt": "在开启因果掩码（Causal Mask，仅允许列 c <= 行 r）的 FlashAttention 分块循环中，为什么对右上三角全遮蔽块（j > r）必须整块跳过，而不能简单把分数全填成 -inf 后送进块内 Online Softmax？",
+    "options": [
+      "只是因为 -inf 无法存进 float 类型寄存器",
+      "一方面跳过可省去约 50% 的搬运与计算；另一方面全 -inf 块的块内最大值 m_blk = -inf，执行 s - m_blk 会算出 (-inf) - (-inf) = NaN 并毒化整行输出",
+      "全 -inf 块在 exp(-inf) 时会触发除零异常导致进程崩溃",
+      "填 -inf 会导致 32B 地址不对齐"
+    ],
+    "answer": "B",
+    "explain": "IEEE-754 浮点中 (-inf) - (-inf) 等于 NaN。若不对全遮蔽块做整块跳过（或截断 validN = min(N, r + 1)），当块内局部归约求得 m_blk = -inf 并执行 s_k - m_blk 时，所有元素都变成 NaN，exp(NaN) 随之污染整行分母 l 与输出 O；跳过右上三角还能直接省去约一半计算与 MTE2 访存。"
+  },
+  {
+    "id": "q4",
+    "type": "text",
+    "prompt": "结合昇腾 910B 的 1 AIC : 2 AIV 异构架构，简述 CANN-Samples 中 FlashAttentionScore 如何分工协作完成前向计算，并说明为什么 Online Softmax 选择把除以分母 l 推迟到所有 K/V 块结束之后只做一次？",
+    "answer": "在 910B 上，1 个 AIC（Cube 核）专门负责高算密度的矩阵乘：BMM1 计算 Q_i × K_j^T 得到分块分数 S_ij，BMM2 计算 P_ij × V_j 得到输出增量 ΔO_ij；配对的 2 个 AIV（Vector 子核）将当前 Q 块的 Br 行平分为上下两半（每核 Br/2 行），在各自的 192 KiB UB 内执行因果掩码、ReduceMax、减 max、Exp、ReduceSum 与用 α = exp(m_old - m_new) 重缩放累加 O，并通过 CrossCoreSetFlag/WaitFlag 与 AIC 流水衔接。将 O / l 推迟到循环结束只做一次，一方面避免每个 K/V 块都执行昂贵的向量除法（及反复乘回 l_old 再除 l_new 带来的额外浮点舍入误差），另一方面只需用一次乘法 Muls(O, alpha) 即可线性合并各块分子。",
+    "explain": "AIC 扛 BMM1/BMM2 矩阵算力，2 个 AIV 分担非线性 Softmax 向量吞吐，末尾一次性归一化既省向量除法周期又减少累积舍入误差。"
+  }
+]

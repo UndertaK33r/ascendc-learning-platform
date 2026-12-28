@@ -1,0 +1,9 @@
+data/
+frontend/node_modules/
+frontend/dist/
+learn-platform-douui
+.DS_Store
+*.tmp
+*.log
+.tmp/
+__pycache__/

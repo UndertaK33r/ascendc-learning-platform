@@ -1,0 +1,12 @@
+{
+  "id": "28-ascend-optimization",
+  "title": "08｜项目复盘：一次融合算子的优化经历",
+  "order": 107,
+  "tags": [
+    "Ascend C",
+    "算子优化",
+    "实战"
+  ],
+  "category": "Ascend C 入门",
+  "summary": "用我们量化矩阵乘融合的真实经历，学习建立基线、判断瓶颈、设计流水、验证精度和可靠测量。"
+}

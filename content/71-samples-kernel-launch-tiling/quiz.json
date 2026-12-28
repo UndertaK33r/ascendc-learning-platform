@@ -1,0 +1,48 @@
+[
+  {
+    "id": "q1",
+    "type": "choice",
+    "prompt": "在 CANN-Samples 的标准算子范式中，为什么要在 Host 侧先算好 TilingData 再传入 Device 核函数，而不是让每个 AI Core 在核内各自重算复杂策略？",
+    "options": [
+      "因为 Device 侧 Ascend C 不支持 uint32_t 整数除法",
+      "Host CPU 一次性完成核间划分、对齐与 UB 上限校验后广播只读参数，可避免 NPU 标量核重复开销并统一 KernelLaunch 与 FrameworkLaunch 契约",
+      "因为 GlobalTensor 只能在 Host 侧构造，不能在 Device 侧绑定指针",
+      "因为 TilingData 会自动把输入张量搬进 UB，省去 MTE2 搬运"
+    ],
+    "answer": "B",
+    "explain": "Host CPU 更擅长复杂切分策略与边界计算；一次性算好 TilingData 下发给所有 AI Core，既节省 NPU 标量周期，也让 KernelLaunch 直调与 FrameworkLaunch 工程的核函数保持一致的输入契约。"
+  },
+  {
+    "id": "q2",
+    "type": "choice",
+    "prompt": "对于 KernelSinhApprox（双缓冲 inQueueX/outQueueY + 两块临时 TBuf x2Buf/termBuf，均为 float 类型），单核 UB 理论占用为 24 * tileLength 字节。在 910B（192 KiB UB）上，下列哪个 tileLength 会导致 UB 溢出？",
+    "options": [
+      "tileLength = 256（占用 6 KiB）",
+      "tileLength = 4096（占用 96 KiB）",
+      "tileLength = 8192（占用 192 KiB）",
+      "tileLength = 8200（占用 192.1875 KiB）"
+    ],
+    "answer": "D",
+    "explain": "192 KiB = 196,608 B，硬上限为 196,608 / 24 = 8192 个 float。tileLength = 8200 时占用 24 × 8200 = 196,800 B > 196,608 B，会直接触发 UB 容量溢出。"
+  },
+  {
+    "id": "q3",
+    "type": "choice",
+    "prompt": "已知 totalLength = 1005 个 float、coreNum = 4，按 8 元素（32B）块向上均分后 blockLength = 256、tailBlockLength = 237、tileLength = 128。尾核第 2 个 tile（109 个 float）搬入与搬出应使用哪组指令？",
+    "options": [
+      "搬入用 DataCopy(109)，搬出用 DataCopy(109)",
+      "搬入和搬出都向上凑整为 DataCopy(112)",
+      "搬入用 DataCopyPad(109)，搬出用 DataCopyPad(109)",
+      "搬入用 DataCopyPad(109)，搬出用 DataCopy(112)"
+    ],
+    "answer": "C",
+    "explain": "109 × 4 = 436 字节不是 32 的倍数，使用 DataCopy(109) 会触发 32B 对齐违规；而向上凑整为 DataCopy(112) 会越界读写 3 个 float（12 字节）踩坏相邻内存。只有搬入和搬出都用 DataCopyPad(109) 才既对齐合规又不越界。"
+  },
+  {
+    "id": "q4",
+    "type": "text",
+    "prompt": "在双缓冲（BUFFER_NUM = 2）的 1 步预取主循环中，如果在循环体末尾依然按单缓冲方式写 CopyIn(i) -> Compute(i) -> CopyOut(i)，会发生什么现象？怎样写才能让 MTE2 与 Vector 在甘特图上真正重叠？",
+    "answer": "如果在每次迭代内顺序执行 CopyIn(i) -> Compute(i) -> CopyOut(i)，即使 TQue 深度设为 2，队列里也永远同时只有 1 块在途数据，Compute 仍要等本轮 MTE2 搬完才能启动，无法隐藏搬运延迟。正确做法是循环前先预发 CopyIn(0)，然后在循环第 i 轮先判断 if (i + 1 < myTileNum) 发出 CopyIn(i + 1) 填入第二个槽位，再对第 i 块执行 Compute 和 CopyOut，使第 i+1 块的 MTE2 与第 i 块的 Vector/MTE3 并行重叠。",
+    "explain": "双缓冲（ping-pong）需要至少 2 个在途 tile 交替占据两套槽位：循环前暖机 CopyIn(0) + 循环内预取 CopyIn(i+1) 才能让 MTE2 与 Vector 同时忙碌。"
+  }
+]

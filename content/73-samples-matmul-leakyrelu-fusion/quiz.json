@@ -1,0 +1,48 @@
+[
+  {
+    "id": "q1",
+    "type": "choice",
+    "prompt": "与 1 AIC : 2 AIV 融合算子 MatmulLeakyReluCustom 相比，把 Matmul 和 LeakyReLU 拆成两个独立 Kernel 串行调用，最核心的性能损失来源是什么？",
+    "options": [
+      "分离调用时 Cube 单元不能做 INT8 乘法，只能退化成 FP32",
+      "多付 1 次 Kernel 启动开销，且整张中间矩阵必须完整写回 HBM 再被下一个 Kernel 从 HBM 完整读回，浪费一轮 HBM 带宽",
+      "分离调用会导致 UB 容量从 192 KiB 缩水为 64 KiB",
+      "分离调用无法支持负值 alpha 参数"
+    ],
+    "answer": "B",
+    "explain": "Matmul 后接逐元素激活属于典型的访存瓶颈融合场景。分离调用需要把整张大中间矩阵落盘 HBM 再重新读出，不仅增加启动延迟，还额外消耗一轮完整 HBM 读写带宽；融合算子通过极小的环形槽在 Tile 粒度边产边消，大幅减少流量并重叠六条流水线。"
+  },
+  {
+    "id": "q2",
+    "type": "choice",
+    "prompt": "在 M = 64、FUSION_TILE_M = 16、aicBlocks = 1、FUSION_RING_SLOTS = 2 的融合执行中（AIC 共发射 4 个 Tile：wave = 0, 1, 2, 3），AIC 在主循环内的槽位复用等待与循环结束后的 drain 分别调用几次 CrossCoreWaitFlag？",
+    "options": [
+      "循环内 4 次，循环后 0 次",
+      "循环内 2 次（wave = 2, 3），循环后 2 次（排空最后 2 个在途槽位）",
+      "循环内 2 次（wave = 2, 3），循环后 1 次",
+      "循环内 0 次，循环后 4 次"
+    ],
+    "answer": "B",
+    "explain": "环形缓冲区有 2 个槽：wave 0/1 首次填充槽 0/1 无需等待；wave 2/3 要复用槽 0/1，各等 1 次（循环内共 2 次）；退出循环时槽 0/1 仍有最后 2 个 Tile 在途，必须再 drain min(4, 2) = 2 次，总计 4 次发布配 4 次回收完全对称。"
+  },
+  {
+    "id": "q3",
+    "type": "choice",
+    "prompt": "在 AIV 中通过 pos = Relu(v)、neg = Mins(v, 0)、neg = Muls(neg, alpha)、out = Add(pos, neg) 计算 LeakyReLU。当输入 v = -8.0f、斜率 alpha = -0.25f 时，输出 out 等于多少？",
+    "options": [
+      "-8.0f",
+      "-2.0f",
+      "0.0f",
+      "+2.0f"
+    ],
+    "answer": "D",
+    "explain": "v = -8.0f < 0，因此 pos = Relu(-8.0f) = 0.0f，neg = Mins(-8.0f, 0.0f) = -8.0f，Muls(-8.0f, -0.25f) = +2.0f，最终 out = 0.0f + 2.0f = +2.0f，与分段定义及 max(-8, -0.25 * -8) 完全一致。"
+  },
+  {
+    "id": "q4",
+    "type": "text",
+    "prompt": "在 1 AIC : 2 AIV 环形槽协作中：(1) 为什么 AIV 应该在 MTE2 刚把工作区槽位读进 UB 后立刻发送 CrossCoreSetFlag<2, PIPE_MTE2>(slot + RING_SLOTS)，而不是等 Vector 算完 LeakyReLU 和 MTE3 写完 GM 之后再发？(2) 如果单行尾块（curRows = 1）时 AIV1 直接 continue 漏发该回执，会发生什么？",
+    "answer": "(1) 环形工作区槽位只被 AIV 的 MTE2 读取；一旦 MTE2 把该槽数据完整搬进 AIV 私有的 UB，槽位就已经安全空闲，立刻通过 PIPE_MTE2 归还回执可以让 AIC 尽早覆写该槽并发起下一个 Tile 的 Fixpipe，最大化 AIC 与 AIV 的流水并行度。(2) AIC 的 CrossCoreWaitFlag 需要收齐 AIV0 和 AIV1 两个子核的回执才会放行；若 AIV1 因 rb >= re 直接 continue 漏发回执，AIC 将在槽位复用等待或循环末尾 drain 时永久阻塞，引发跨核死锁。",
+    "explain": "尽早释放共享资源（MTE2 读完即还槽）决定融合吞吐，而严格遵守 1:2 双向握手对称（空子核也必须履约还槽）决定算子能否不死锁。"
+  }
+]

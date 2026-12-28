@@ -1,0 +1,45 @@
+[
+  {
+    "id": "r1",
+    "title": "小张量仍按全部 availableCores 启动核函数导致空核越界踩踏 GM",
+    "source_ref": "多级静态分发 vs TilingKey 动态分发",
+    "scenario": "op_host 侧已经算出了小输入实际需要的核数 usedCores，却忘了把它传给 SetBlockDim，而 Device 侧直接用 GetBlockIdx() * formerElems 计算偏移读写 GM。请找出导致空核被启动并越界读写的那一行。",
+    "start_line": 24,
+    "code": "uint32_t totalBlocks = (totalElems + alignElems - 1u) / alignElems;\nuint32_t usedCores = (totalBlocks < availableCores) ? totalBlocks : availableCores;\ntiling.set_usedCores(usedCores);\ntiling.set_formerElems(formerElems);\ncontext->SetBlockDim(availableCores);",
+    "categories": [
+      "空核启动越界",
+      "Workspace 对齐与系统区缺失",
+      "TilingKey 编码冲突",
+      "UB 容量溢出"
+    ],
+    "bug_lines": [
+      28
+    ],
+    "category": "空核启动越界",
+    "trigger": "任意小张量输入（例如 totalElems = 32 个 FP16，totalBlocks = 2 < availableCores = 20）。",
+    "impact": "第 28 行强行启动了 20 个 AI Core，而 2..19 号多余核没有合法数据区间；若核内又漏判 GetBlockIdx() >= usedCores，会直接越过输出张量末尾踩坏相邻 GM 显存或触发 AICore 访存故障。",
+    "fix": "将第 28 行改为 context->SetBlockDim(usedCores);，并在 Device 核函数 Init 入口补充防御性检查 if (GetBlockIdx() >= usedCores) { return; }。"
+  },
+  {
+    "id": "r2",
+    "title": "GetWorkspaceSize 未按 512B 独立对齐且漏加系统工作区导致缓冲重叠",
+    "source_ref": "CANN-Samples / 4_best_practices aclnn GetWorkspaceSize 契约",
+    "scenario": "工程师在 op_host 的 TilingFunc 中计算两段中间 Workspace 的总大小，结果上板一跑就出现数据互相覆盖或运行期显存异常。请找出「未按 512B 独立对齐各段」与「漏加系统工作区 sysWorkspaceSize」这两行代码。",
+    "start_line": 40,
+    "code": "size_t* currentWorkspace = context->GetWorkspaceSizes(1);\nsize_t buf0Bytes = static_cast<size_t>(m) * n * sizeof(float);\nsize_t buf1Bytes = static_cast<size_t>(m) * sizeof(float);\nsize_t userWorkspace = buf0Bytes + buf1Bytes;\ncurrentWorkspace[0] = userWorkspace;",
+    "categories": [
+      "Workspace 对齐与系统区缺失",
+      "空核启动越界",
+      "32B 对齐缺失",
+      "精度门禁失真"
+    ],
+    "bug_lines": [
+      43,
+      44
+    ],
+    "category": "Workspace 对齐与系统区缺失",
+    "trigger": "任意 buf0Bytes 非 512B 整数倍的动态 Shape（例如 buf0Bytes = 100 B、buf1Bytes = 600 B）。",
+    "impact": "第 43 行未对每段独立按 512B 向上对齐（若核内按 512B 偏移取 buf1，512+600=1112 > 700 直接写穿分配区；若不对齐则触发非对齐 DMA/缓存行伪共享）；第 44 行漏加系统保留区 sysWorkspaceSize（16 MiB），用户数据直接撞上运行时系统区引发静默覆写或崩溃。",
+    "fix": "将第 43 行改为 size_t userWorkspace = AlignUp(buf0Bytes, 512) + AlignUp(buf1Bytes, 512);，第 44 行改为 currentWorkspace[0] = sysWorkspaceSize + userWorkspace;（核内用户偏移同步从 sysWorkspaceSize 起算）。"
+  }
+]

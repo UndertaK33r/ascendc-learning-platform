@@ -1,0 +1,12 @@
+{
+  "id": "46-optimization-workflow",
+  "title": "07｜完整优化演练：从基线到可靠结论",
+  "order": 106,
+  "tags": [
+    "Ascend C",
+    "零基础",
+    "算子优化"
+  ],
+  "category": "Ascend C 入门",
+  "summary": "把前六课串成一次可以实际执行的实验。"
+}

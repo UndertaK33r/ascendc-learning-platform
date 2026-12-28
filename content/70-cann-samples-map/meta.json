@@ -1,0 +1,13 @@
+{
+  "id": "70-cann-samples-map",
+  "title": "00｜CANN-Samples 官方仓全图鉴：从 AddCustom 到大模型融合算子",
+  "order": 70,
+  "category": "CANN-Samples 实战",
+  "tags": [
+    "CANN-Samples",
+    "工程范式",
+    "算子导航",
+    "Ascend C"
+  ],
+  "summary": "系统拆解华为官方 CANN-Samples 的目录地图、Kernel 直调 vs aclnn 框架工程范式、TilingKey 架构，并规划 71–75 课精读与仿真路线。"
+}

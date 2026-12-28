@@ -1,0 +1,133 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 468" width="880" height="468" role="img" aria-labelledby="title-02 desc-02">
+  <title id="title-02">CANN 社区版 Ascend C 算子端到端 6 步开发链路</title>
+  <desc id="desc-02">展示 Ascend C 算子从数学与边界分析、Host Tiling 与 TilingKey、Kernel 三范式实现、CPU 孪生与 msSanitizer 除虫、NPU 精度对拍与 msprof 调优到 aclnn 两段式部署的完整闭环。</desc>
+  <defs>
+    <style>
+      .sans { font-family: 'PingFang SC','Hiragino Sans GB','Microsoft YaHei',system-ui,sans-serif; }
+      .mono { font-family: 'SF Mono',Menlo,Consolas,monospace; }
+      .title { font-size: 16px; font-weight: 700; fill: #0f172a; }
+      .subtitle { font-size: 12px; fill: #475569; }
+      .step-title { font-size: 13px; font-weight: 700; }
+      .body { font-size: 10.5px; fill: #334155; }
+      .pill { font-size: 9.5px; font-weight: 600; }
+    </style>
+    <filter id="sh2" x="-4%" y="-4%" width="108%" height="114%">
+      <feDropShadow dx="0" dy="1.5" stdDeviation="2" flood-color="#0f172a" flood-opacity="0.06"/>
+    </filter>
+    <marker id="arr-s2" viewBox="0 0 10 8" refX="8.5" refY="4" markerWidth="7" markerHeight="6" orient="auto">
+      <path d="M0,0.8 L9,4 L0,7.2 Z" fill="#64748b"/>
+    </marker>
+    <marker id="arr-a2" viewBox="0 0 10 8" refX="8.5" refY="4" markerWidth="7" markerHeight="6" orient="auto">
+      <path d="M0,0.8 L9,4 L0,7.2 Z" fill="#d97706"/>
+    </marker>
+  </defs>
+
+  <rect x="2" y="2" width="876" height="464" rx="14" fill="#fafbfd" stroke="#e2e8f0" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="28" y="34" class="sans title">CANN 社区版 Ascend C 算子端到端 6 步开发闭环</text>
+  <text x="28" y="54" class="sans subtitle">从数学边界与 Tiling 设计出发，经多模孪生除虫、性能归因闭环，最终交付 aclnn 两段式生产接口</text>
+  <rect x="700" y="20" width="152" height="26" rx="13" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="1"/>
+  <text x="776" y="37" text-anchor="middle" class="mono pill" fill="#065f46">CANN 8.x / 9.x 范式</text>
+
+  <!-- ================= ROW 1: Steps 1 -> 2 -> 3 ================= -->
+  <!-- Step 1 -->
+  <g filter="url(#sh2)">
+    <rect x="28" y="76" width="250" height="142" rx="11" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1.5"/>
+  </g>
+  <circle cx="50" cy="98" r="12" fill="#334155"/>
+  <text x="50" y="102.5" text-anchor="middle" class="mono pill" fill="#ffffff">1</text>
+  <text x="70" y="103" class="sans step-title" fill="#1e293b">数学与边界分析</text>
+  <text x="40" y="128" class="sans body">• 核定输入/输出 shape、dtype 与精度红线</text>
+  <text x="40" y="147" class="sans body">• 预估片上账本：L1 512 / L0 64 / UB 192K</text>
+  <text x="40" y="166" class="sans body">• 锁定 32B 对齐、非齐尾块与空核边界</text>
+  <rect x="38" y="182" width="230" height="26" rx="6" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="153" y="199" text-anchor="middle" class="mono pill" fill="#334155">产物：算子规格 · golden.py 基准</text>
+
+  <!-- Arrow 1 -> 2 -->
+  <line x1="278" y1="147" x2="312" y2="147" stroke="#64748b" stroke-width="2" marker-end="url(#arr-s2)"/>
+
+  <!-- Step 2 -->
+  <g filter="url(#sh2)">
+    <rect x="315" y="76" width="250" height="142" rx="11" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.5"/>
+  </g>
+  <circle cx="337" cy="98" r="12" fill="#7c3aed"/>
+  <text x="337" y="102.5" text-anchor="middle" class="mono pill" fill="#ffffff">2</text>
+  <text x="357" y="103" class="sans step-title" fill="#5b21b6">Host Tiling &amp; TilingKey</text>
+  <text x="327" y="128" class="sans body">• 按 PlatformAscendC 算核数与 Tile 切分</text>
+  <text x="327" y="147" class="sans body">• SetBlockDim + SetTilingKey 编译裁剪</text>
+  <text x="327" y="166" class="sans body">• 上报 user + GetLibApiWorkSpaceSize</text>
+  <rect x="325" y="182" width="230" height="26" rx="6" fill="#ffffff" stroke="#c4b5fd"/>
+  <text x="440" y="199" text-anchor="middle" class="mono pill" fill="#5b21b6">产物：op_host/*_tiling.h · TilingFunc</text>
+
+  <!-- Arrow 2 -> 3 -->
+  <line x1="565" y1="147" x2="599" y2="147" stroke="#64748b" stroke-width="2" marker-end="url(#arr-s2)"/>
+
+  <!-- Step 3 -->
+  <g filter="url(#sh2)">
+    <rect x="602" y="76" width="250" height="142" rx="11" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5"/>
+  </g>
+  <circle cx="624" cy="98" r="12" fill="#2563eb"/>
+  <text x="624" y="102.5" text-anchor="middle" class="mono pill" fill="#ffffff">3</text>
+  <text x="644" y="103" class="sans step-title" fill="#1e40af">Kernel 实现（三范式）</text>
+  <text x="614" y="128" class="sans body">• SIMD：TPipe / TQue / Mmad / Fixpipe</text>
+  <text x="614" y="147" class="sans body">• SIMT / 标量：细粒度线程与动态路由</text>
+  <text x="614" y="166" class="sans body">• 高阶 API：Matmul / Softmax / LayerNorm</text>
+  <rect x="612" y="182" width="230" height="26" rx="6" fill="#ffffff" stroke="#93c5fd"/>
+  <text x="727" y="199" text-anchor="middle" class="mono pill" fill="#1e40af">产物：op_kernel/*.cpp · TILING_KEY_IS</text>
+
+  <!-- ================= MIDDLE CONNECTOR (Step 3 -> Step 4) ================= -->
+  <path d="M727,218 L727,241 L153,241 L153,261" fill="none" stroke="#64748b" stroke-width="1.8" marker-end="url(#arr-s2)"/>
+  <rect x="292" y="230" width="296" height="22" rx="11" fill="#ffffff" stroke="#94a3b8" stroke-width="1.2"/>
+  <text x="440" y="244.5" text-anchor="middle" class="mono pill" fill="#334155">msOpGen / CMake 三模构建 (-r cpu / sim / npu)</text>
+
+  <!-- ================= ROW 2: Steps 4 -> 5 -> 6 ================= -->
+  <!-- Step 4 -->
+  <g filter="url(#sh2)">
+    <rect x="28" y="264" width="250" height="142" rx="11" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.5"/>
+  </g>
+  <circle cx="50" cy="286" r="12" fill="#0d9488"/>
+  <text x="50" y="290.5" text-anchor="middle" class="mono pill" fill="#ffffff">4</text>
+  <text x="70" y="291" class="sans step-title" fill="#115e59">CPU 孪生与工具除虫</text>
+  <text x="40" y="316" class="sans body">• ICPU_RUN_KF 零卡验证逻辑与边界</text>
+  <text x="40" y="335" class="sans body">• DumpTensor / printf 逐 Tile 查偏差</text>
+  <text x="40" y="354" class="sans body">• msSanitizer 捕获越界、竞争与死锁</text>
+  <rect x="38" y="370" width="230" height="26" rx="6" fill="#ffffff" stroke="#5eead4"/>
+  <text x="153" y="387" text-anchor="middle" class="mono pill" fill="#115e59">工具：msSanitizer mem/race/synccheck</text>
+
+  <!-- Arrow 4 -> 5 -->
+  <line x1="278" y1="335" x2="312" y2="335" stroke="#64748b" stroke-width="2" marker-end="url(#arr-s2)"/>
+
+  <!-- Step 5 -->
+  <g filter="url(#sh2)">
+    <rect x="315" y="264" width="250" height="142" rx="11" fill="#fffbeb" stroke="#d97706" stroke-width="1.5"/>
+  </g>
+  <circle cx="337" cy="286" r="12" fill="#d97706"/>
+  <text x="337" y="290.5" text-anchor="middle" class="mono pill" fill="#ffffff">5</text>
+  <text x="357" y="291" class="sans step-title" fill="#92400e">NPU 对拍与 msprof 调优</text>
+  <text x="327" y="316" class="sans body">• 真卡 / npusim 与 Golden 严检精度</text>
+  <text x="327" y="335" class="sans body">• 读 aic_mte2_ratio、trace 定位气泡</text>
+  <text x="327" y="354" class="sans body">• 迭代 Double Buffer、L2 切分与融合</text>
+  <rect x="325" y="370" width="230" height="26" rx="6" fill="#ffffff" stroke="#fcd34d"/>
+  <text x="440" y="387" text-anchor="middle" class="mono pill" fill="#92400e">工具：msprof op / simulator · mstt</text>
+
+  <!-- Arrow 5 -> 6 -->
+  <line x1="565" y1="335" x2="599" y2="335" stroke="#64748b" stroke-width="2" marker-end="url(#arr-s2)"/>
+
+  <!-- Step 6 -->
+  <g filter="url(#sh2)">
+    <rect x="602" y="264" width="250" height="142" rx="11" fill="#ecfdf5" stroke="#059669" stroke-width="1.5"/>
+  </g>
+  <circle cx="624" cy="286" r="12" fill="#059669"/>
+  <text x="624" y="290.5" text-anchor="middle" class="mono pill" fill="#ffffff">6</text>
+  <text x="644" y="291" class="sans step-title" fill="#065f46">aclnn 两段式部署</text>
+  <text x="614" y="316" class="sans body">• 打包安装 custom_opp_*.run 算子包</text>
+  <text x="614" y="335" class="sans body">• Stage 1：aclnnXxxGetWorkspaceSize</text>
+  <text x="614" y="354" class="sans body">• Stage 2：aclnnXxx 异步入队 Stream</text>
+  <rect x="612" y="370" width="230" height="26" rx="6" fill="#ffffff" stroke="#6ee7b7"/>
+  <text x="727" y="387" text-anchor="middle" class="mono pill" fill="#065f46">接入：torch_npu · 内存池复用 · 图捕获</text>
+
+  <!-- ================= BOTTOM OPTIMIZATION FEEDBACK BAR ================= -->
+  <rect x="28" y="420" width="824" height="32" rx="8" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.2" stroke-dasharray="4,2"/>
+  <text x="440" y="440" text-anchor="middle" class="sans body" font-weight="600" fill="#92400e">↺ 性能调优闭环：若步骤 ⑤ msprof 暴露 MTE2 带宽受限或流水气泡 → 回溯步骤 ② 改 Tiling / 步骤 ③ 重排双缓冲与算子融合 → 重跑 ④⑤ 验证</text>
+</svg>

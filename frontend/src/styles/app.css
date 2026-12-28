@@ -1,0 +1,787 @@
+/*
+ * 交互式编程与系统实训平台
+ * 视觉规范：浅灰画布底 + 圆角白色卡片表面 + 1px 细线 + 充裕留白。
+ */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+  background-color: var(--dou-color-bg-canvas);
+  color: var(--dou-color-text);
+  font-family: var(--dou-font-family);
+  font-size: var(--dou-font-size-md);
+  line-height: var(--dou-font-line-height);
+  -webkit-font-smoothing: antialiased;
+}
+
+.mono {
+  font-family: var(--dou-font-family-mono);
+}
+
+.muted {
+  color: var(--dou-color-text-secondary);
+}
+
+.faint {
+  color: var(--dou-color-text-tertiary);
+}
+
+/* ---------------------------------------------------------------------------
+ * DouLayout Root Shell
+ * ------------------------------------------------------------------------- */
+.lp-layout {
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+  background-color: var(--dou-color-bg-canvas);
+}
+
+/* 收起侧栏（collapsedWidth=0）时彻底裁切，杜绝 284px 内部内容溢出鬼影 */
+.lp-aside {
+  overflow: hidden;
+  min-width: 0;
+}
+
+.lp-aside > .dou-layout-aside__body {
+  padding: 0;
+  overflow: hidden;
+}
+
+.lp-aside.is-collapsed {
+  width: 0 !important;
+  max-width: 0 !important;
+  flex-basis: 0 !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  pointer-events: none;
+}
+
+.lp-aside.is-collapsed > .dou-layout-aside__body {
+  padding: 0 !important;
+  opacity: 0;
+}
+
+.lp-main-wrap {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+.lp-header {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 14px;
+  background-color: var(--dou-color-bg-surface);
+  overflow: hidden;
+}
+
+.lp-header-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.lp-header-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.lp-header-title {
+  margin: 0;
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: var(--dou-font-weight-bold);
+  letter-spacing: -0.015em;
+  color: var(--dou-color-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lp-progress-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.lp-progress-bar {
+  height: 100%;
+  width: 100%;
+  background-color: var(--dou-color-primary);
+  transform-origin: left center;
+  transition: transform 90ms linear;
+}
+
+/* ---------------------------------------------------------------------------
+ * Canvas Staging Area (rounded card surface with clean splitter layout)
+ * ------------------------------------------------------------------------- */
+.lp-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  padding: 10px 12px 12px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--dou-color-bg-canvas);
+}
+
+.lp-surface-card {
+  height: 100%;
+  width: 100%;
+  border: 1px solid var(--dou-color-border);
+  border-radius: var(--dou-radius-container);
+  background-color: var(--dou-color-bg-surface);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+
+.lp-split-wrap {
+  height: 100%;
+  width: 100%;
+  min-height: 0;
+  min-width: 0;
+}
+
+.lp-split-card {
+  height: 100%;
+  width: 100%;
+  border: 1px solid var(--dou-color-border);
+  border-radius: var(--dou-radius-container);
+  background-color: var(--dou-color-bg-surface);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+
+.lp-out-tabs {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 0 12px;
+}
+
+/* ---------------------------------------------------------------------------
+ * Sidebar Chrome (inside DouLayoutAside + DouMenu)
+ * ------------------------------------------------------------------------- */
+.lp-aside-inner {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  width: 284px;
+  background-color: var(--dou-color-bg-surface);
+}
+
+.lp-aside-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 52px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--dou-color-border-subtle);
+  flex: 0 0 52px;
+}
+
+.lp-brand-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--dou-radius-control);
+  background: transparent;
+  color: var(--dou-color-text);
+  font: inherit;
+  cursor: pointer;
+  transition: background-color var(--dou-motion-duration-fast) var(--dou-motion-easing);
+}
+
+.lp-brand-btn:hover {
+  background-color: color-mix(in oklab, var(--dou-color-text) 5%, transparent);
+}
+
+.lp-brand-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--dou-radius-control);
+  background-color: var(--dou-color-neutral);
+  color: var(--dou-color-neutral-on);
+  font-family: var(--dou-font-family-mono);
+  font-size: 11px;
+  font-weight: var(--dou-font-weight-bold);
+  box-shadow: var(--dou-shadow-highlight);
+}
+
+.lp-aside-meta {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--dou-color-border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.lp-aside-menu {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 8px;
+}
+
+/* 修复 DouMenu flex label 内 span 缺少省略号导致汉字末尾被垂直腰斩 */
+.lp-menu-label-text {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lp-aside-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--dou-color-border);
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------------------
+ * Editorial Lesson Reader (Header + DouMarkdown + Collapsible DouAnchor + DouImage)
+ * ------------------------------------------------------------------------- */
+.reader-layout {
+  display: flex;
+  height: 100%;
+  width: 100%;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  background-color: var(--dou-color-bg-surface);
+}
+
+.reader-scroll {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 20px 28px 72px;
+}
+
+.reader-inner {
+  max-width: 780px;
+  margin: 0 auto;
+  min-width: 0;
+}
+
+.reader-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.reader-hero-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.reader-hero-title {
+  margin: 0;
+  font-size: 21px;
+  font-weight: var(--dou-font-weight-bold);
+  line-height: 1.38;
+  letter-spacing: -0.015em;
+  color: var(--dou-color-text);
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+.reader-hero-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+}
+
+.reader-toc-rail {
+  width: 208px;
+  flex: 0 0 208px;
+  padding: 16px 12px;
+  border-left: 1px solid var(--dou-color-border-subtle);
+  overflow-y: auto;
+  background-color: var(--dou-color-bg-canvas);
+}
+
+.reader-toc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 10px;
+  padding-left: 6px;
+}
+
+.reader-toc-popover {
+  width: 248px;
+  max-height: 60vh;
+  overflow-y: auto;
+  padding: 4px 2px;
+}
+
+/* 覆盖 DouMarkdown 默认 overflow-wrap: anywhere，避免英文标识符被任意字母腰斩 */
+.lesson-md {
+  color: var(--dou-color-text);
+  font-size: 14.5px;
+  line-height: 1.75;
+}
+
+.lesson-md .dou-markdown {
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+.lesson-md .dou-markdown__table th,
+.lesson-md .dou-markdown__table td {
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+.lesson-md h2 {
+  margin: 28px 0 12px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--dou-color-border-subtle);
+  font-size: 17.5px;
+  font-weight: var(--dou-font-weight-bold);
+  letter-spacing: -0.015em;
+  scroll-margin-top: 20px;
+}
+
+.lesson-md h3 {
+  margin: 20px 0 8px;
+  font-size: 15.5px;
+  font-weight: var(--dou-font-weight-bold);
+}
+
+/* 可点击决赛源码引用胶囊（由 [[src:file:start-end|label]] 转换） */
+.src-ref-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  margin: 0 2px;
+  border: 1px solid color-mix(in oklab, var(--dou-color-primary) 26%, var(--dou-color-border));
+  border-radius: var(--dou-radius-control);
+  background-color: var(--dou-color-primary-soft);
+  color: var(--dou-color-primary-text);
+  font-family: var(--dou-font-family-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  vertical-align: baseline;
+  cursor: pointer;
+  transition: background-color var(--dou-motion-duration-fast) var(--dou-motion-easing),
+    border-color var(--dou-motion-duration-fast) var(--dou-motion-easing);
+}
+
+.src-ref-chip:hover {
+  border-color: color-mix(in oklab, var(--dou-color-primary) 50%, var(--dou-color-border));
+  background-color: color-mix(in oklab, var(--dou-color-primary) 16%, var(--dou-color-bg-surface));
+}
+
+.src-ref-chip svg {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+}
+
+/* KaTeX 行内与块级公式样式 */
+.math-inline {
+  display: inline;
+  padding: 0 2px;
+}
+
+.math-inline .katex {
+  font-size: 1em;
+}
+
+.math-block {
+  margin: 14px 0;
+  padding: 12px 16px;
+  overflow-x: auto;
+  border: 1px solid var(--dou-color-border-subtle);
+  border-radius: var(--dou-radius-control);
+  background-color: var(--dou-color-bg-canvas);
+  text-align: center;
+}
+
+.lesson-figure-card {
+  margin: 18px 0;
+  padding: 14px;
+  border: 1px solid var(--dou-color-border);
+  border-radius: var(--dou-radius-container);
+  background-color: var(--dou-color-bg-canvas);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 暗夜模式下为浅底教学 SVG 图解提供柔和暖白衬底，保证清晰可读不刺眼 */
+[data-dou-theme='dark'] .lesson-figure-card .dou-image {
+  background-color: #f6f7f9;
+  border-radius: 8px;
+  padding: 6px;
+}
+
+/* 审视卡片：允许头部在窄分屏下自然折行，杜绝标题被挤成单字竖排 */
+.review-sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-bottom: 14px;
+}
+
+.review-card .dou-card__header {
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.review-card .dou-card__heading {
+  min-width: 180px;
+  overflow-wrap: break-word;
+}
+
+.review-card .dou-card__extra {
+  max-width: 100%;
+}
+
+/* 底部上一课/下一课导航按钮严格限宽，杜绝长标题冲出容器 */
+.reader-nav {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-top: 36px;
+  padding-top: 18px;
+  border-top: 1px solid var(--dou-color-border);
+  flex-wrap: wrap;
+}
+
+.reader-nav-btn {
+  max-width: min(100%, 360px);
+}
+
+.reader-nav-btn .dou-button__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------------------
+ * Code Editor Surface & Running Beam
+ * ------------------------------------------------------------------------- */
+.ed-pane {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  width: 100%;
+  min-height: 0;
+  min-width: 0;
+  background-color: var(--dou-color-bg-surface);
+}
+
+.ed-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--dou-color-border);
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+}
+
+.ed-canvas {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.ed-canvas > .dou-code-editor,
+.ed-canvas > .dou-code-diff {
+  height: 100%;
+  flex: 1 1 auto;
+}
+
+.ed-run-beam {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  z-index: 6;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.ed-run-beam::after {
+  content: '';
+  display: block;
+  width: 36%;
+  height: 100%;
+  background-color: var(--dou-color-primary);
+  animation: lp-beam 1s var(--dou-motion-easing-enter) infinite;
+}
+
+@keyframes lp-beam {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(310%); }
+}
+
+.ed-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  height: 30px;
+  flex: 0 0 30px;
+  padding: 0 12px;
+  border-top: 1px solid var(--dou-color-border-subtle);
+  background-color: var(--dou-color-bg-canvas);
+  font-size: 11.5px;
+  color: var(--dou-color-text-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  container-type: inline-size;
+}
+
+.ed-foot-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.ed-foot-status {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ed-foot-hint {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ed-foot-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+@container (max-width: 560px) {
+  .ed-foot-hint {
+    display: none;
+  }
+}
+
+.console-pre {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--dou-color-border);
+  border-radius: var(--dou-radius-control);
+  background-color: var(--dou-color-bg-canvas);
+  font-family: var(--dou-font-family-mono);
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--dou-color-text);
+}
+
+.console-pre.is-err {
+  border-color: color-mix(in oklab, var(--dou-color-danger) 35%, var(--dou-color-border));
+  background-color: var(--dou-color-danger-soft);
+  color: var(--dou-color-danger-text);
+}
+
+/* Interactive review line highlights inside DouCodeEditor */
+.review-line-picked {
+  background-color: color-mix(in oklab, var(--dou-color-primary) 13%, transparent);
+}
+.review-line-hit {
+  background-color: color-mix(in oklab, var(--dou-color-success) 16%, transparent);
+}
+.review-line-miss {
+  background-color: color-mix(in oklab, var(--dou-color-danger) 16%, transparent);
+}
+
+/* ---------------------------------------------------------------------------
+ * Standalone Full-Page Chat Workspace (Authentic blocks/chat.vue Layout)
+ * ------------------------------------------------------------------------- */
+.chat-page {
+  display: flex;
+  height: 100%;
+  width: 100%;
+  border: 1px solid var(--dou-color-border);
+  border-radius: var(--dou-radius-container);
+  background-color: var(--dou-color-bg-surface);
+  overflow: hidden;
+}
+
+.chat-page-side {
+  width: 268px;
+  flex: 0 0 268px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-right: 1px solid var(--dou-color-border);
+  background-color: var(--dou-color-bg-canvas);
+}
+
+.chat-page-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background-color: var(--dou-color-bg-surface);
+}
+
+.chat-welcome {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 24px;
+  max-width: 720px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.chat-list-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 10px 18px;
+}
+
+.chat-composer-wrap {
+  padding: 10px 18px 14px;
+  border-top: 1px solid var(--dou-color-border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* ---------------------------------------------------------------------------
+ * Pure Coding Mode (ZenView)
+ * ------------------------------------------------------------------------- */
+.zen-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  width: 100%;
+  background-color: var(--dou-color-bg-canvas);
+}
+
+.zen-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+
+.zen-stage {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 14px 18px;
+  overflow: hidden;
+}
+
+.zen-stage.is-full {
+  padding: 0;
+}
+
+.zen-frame {
+  width: 100%;
+  max-width: 1140px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--dou-color-border);
+  border-radius: var(--dou-radius-container);
+  background-color: var(--dou-color-bg-surface);
+  overflow: hidden;
+  box-shadow: var(--dou-shadow-sm);
+}
+
+.zen-stage.is-full .zen-frame {
+  max-width: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.zen-ref {
+  width: 340px;
+  flex: 0 0 340px;
+  border-left: 1px solid var(--dou-color-border);
+  background-color: var(--dou-color-bg-surface);
+  overflow-y: auto;
+  padding: 16px;
+}

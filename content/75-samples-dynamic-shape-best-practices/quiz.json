@@ -1,0 +1,48 @@
+[
+  {
+    "id": "q1",
+    "type": "choice",
+    "prompt": "为什么 CANN-Samples 推荐在 op_host 用 SetTilingKey 传入整数键、在 op_kernel 用 if (TILING_KEY_IS(k)) 分发，而不是把所有标志放进 TilingData 在核内循环做运行时 if/else？",
+    "options": [
+      "因为 TilingData 结构体不能存储布尔值或整数",
+      "因为 TILING_KEY_IS 允许编译器在编译期裁剪死分支并做模板特化，避免寄存器按最重分支分配、消除内层分支开销与 I-Cache 抖动",
+      "因为 TILING_KEY_IS 能让单个 AI Core 的 UB 物理容量从 192 KiB 翻倍到 384 KiB",
+      "因为运行时 if/else 在昇腾 910B 硬件上无法通过编译"
+    ],
+    "answer": "B",
+    "explain": "TILING_KEY_IS(k) 是编译期常量判断，Ascend C 编译器会针对每个注册的 TilingKey 生成独立的裁剪版机器码：不走的路径被彻底消除，显著降低单核寄存器峰值、减小指令体积并避免热循环分支预测失败。"
+  },
+  {
+    "id": "q2",
+    "type": "choice",
+    "prompt": "某动态 Shape 算子处理 total_elems = 48 个 float16（2 B）元素，32B 对齐粒度为 16 元素（共 3 个 32B 块），芯片可用核数 available_cores = 20。op_host 侧 context->SetBlockDim 应传入多少？",
+    "options": [
+      "传入 20，保证芯片 20 个核始终满载启动",
+      "传入 48，让每个核刚好负责 1 个 float16 元素",
+      "传入 3（used_cores = min(available_cores, total_blocks)），避免启动 17 个空核浪费调度开销或在未保护时越界踩踏 GM",
+      "传入 1，因为凡是小于 192 KiB 的张量一律禁止多核并行"
+    ],
+    "answer": "C",
+    "explain": "48 个 float16 只有 48 / 16 = 3 个 32B 块。按 used_cores = min(20, 3) = 3 核启动，每个核处理完整 1 个 32B 块且地址全部 32B 对齐；盲目启动 20 核既白付发射延迟，又容易在忘记 blockIdx >= usedCores 守卫时读写越界。"
+  },
+  {
+    "id": "q3",
+    "type": "choice",
+    "prompt": "在 aclnn 的 GetWorkspaceSize 中，系统保留区 sys_workspace = 16 MiB（16777216 B），两段用户临时缓冲分别为 100 B 与 600 B，按 align = 512 B 独立对齐。两段用户缓冲的起始偏移与总 Workspace 字节数分别是多少？",
+    "options": [
+      "偏移 [0, 100]，总计 700 B",
+      "偏移 [16777216, 16777316]，总计 16777916 B",
+      "偏移 [16777216, 16777728]，总计 16778752 B（16 MiB + 1536 B）",
+      "偏移 [16777216, 16777728]，总计 16778240 B（16 MiB + 1024 B）"
+    ],
+    "answer": "C",
+    "explain": "系统保留区占 [0, 16777216)；段 0（100 B）按 512B 向上对齐占 512 B，起始偏移 16777216；段 1（600 B）按 512B 向上对齐占 1024 B，起始偏移 16777216 + 512 = 16777728；总字节 = 16777216 + 512 + 1024 = 16778752 B。"
+  },
+  {
+    "id": "q4",
+    "type": "text",
+    "prompt": "对比决赛代码 run_kernel 的四级模板分发（Micro → Slab1 → C2 → General）与官方 CANN-Samples 的 op_host + TilingKey 工程方案，各自有哪些优势与代价？如果 TilingKey 组合维度过多引发编译膨胀，你在工程上如何治理？",
+    "answer": "决赛 run_kernel 在 Host 侧直接用 C++ 函数模板调用四级专用 Kernel，零 CANN 框架样板、调优反馈极快，适合竞赛单算子冲刺极限性能；但 Host 与 Device 强耦合，无法直接注册进 aclnn/PyTorch-NPU/GE 图引擎。官方 CANN-Samples 通过 TilingData + TilingKey 实现 Host/Device 二进制解耦，支持 msopgen 标准化打包交付与框架内存池管理。治理 TilingKey 组合爆炸的三大手段：（1）只把影响内存布局/核心指令选择的高价值正交维度（如 dtype、对齐路径、大分支模板）编码进 Key，将纯标量循环参数（如 tileNum、tailLen）留在 TilingData；（2）对互斥或极罕见组合做裁剪归并（例如极小张量统一走单缓冲非对齐模板）；（3）统计业务高频 Shape 分布，为热路径保留精简特化，冷路径统一收敛到通用兜底 Key。",
+    "explain": "好的算子工程化设计是在“编译期零分支性能”与“二进制体积/编译耗时可控”之间找到最小完备 Key 集合。"
+  }
+]

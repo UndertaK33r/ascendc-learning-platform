@@ -1,0 +1,12 @@
+{
+  "id": "40-operator-basics",
+  "title": "01｜什么是算子：从一个输出算起",
+  "order": 100,
+  "tags": [
+    "Ascend C",
+    "零基础",
+    "算子优化"
+  ],
+  "category": "Ascend C 入门",
+  "summary": "先理解张量、形状、算子和参考结果，再看矩阵乘。"
+}

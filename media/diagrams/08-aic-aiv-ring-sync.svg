@@ -1,0 +1,162 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 540" width="880" height="540" role="img" aria-labelledby="title-08 desc-08">
+  <title id="title-08">1 AIC : 2 AIV 环形工作区同步协议与单行空子核死锁反例</title>
+  <desc id="desc-08">左栏展示 4 槽 GM 环形工作区中 AIC 发 CrossCoreSetFlag(PIPE_FIX, slot)、AIV0 与 AIV1 搬入 UB 后各自回发 CrossCoreSetFlag(PIPE_MTE2, slot+4) 及末尾排空机制；右栏展示 rows=1, cols&lt;=128 时 AIV1 空区间直接 continue 漏发信号导致 AIC 永久挂死的致命反例与修复代码。</desc>
+  <defs>
+    <style>
+      .sans { font-family: 'PingFang SC','Hiragino Sans GB','Microsoft YaHei',system-ui,sans-serif; }
+      .mono { font-family: 'SF Mono',Menlo,Consolas,monospace; }
+      .title { font-size: 16px; font-weight: 700; fill: #0f172a; }
+      .subtitle { font-size: 12px; fill: #475569; }
+      .ct { font-size: 12px; font-weight: 700; }
+      .cs { font-size: 10.5px; }
+      .tiny { font-size: 9.5px; }
+    </style>
+    <filter id="sh8" x="-4%" y="-4%" width="108%" height="112%">
+      <feDropShadow dx="0" dy="1.5" stdDeviation="2" flood-color="#0f172a" flood-opacity="0.06"/>
+    </filter>
+    <marker id="arr-a8" viewBox="0 0 10 8" refX="8.5" refY="4" markerWidth="7" markerHeight="6" orient="auto">
+      <path d="M0,0.8 L9,4 L0,7.2 Z" fill="#d97706"/>
+    </marker>
+    <marker id="arr-g8" viewBox="0 0 10 8" refX="8.5" refY="4" markerWidth="7" markerHeight="6" orient="auto">
+      <path d="M0,0.8 L9,4 L0,7.2 Z" fill="#059669"/>
+    </marker>
+    <marker id="arr-r8" viewBox="0 0 10 8" refX="8.5" refY="4" markerWidth="7" markerHeight="6" orient="auto">
+      <path d="M0,0.8 L9,4 L0,7.2 Z" fill="#dc2626"/>
+    </marker>
+    <marker id="arr-t8" viewBox="0 0 10 8" refX="8.5" refY="4" markerWidth="7" markerHeight="6" orient="auto">
+      <path d="M0,0.8 L9,4 L0,7.2 Z" fill="#0d9488"/>
+    </marker>
+  </defs>
+
+  <rect x="2" y="2" width="876" height="536" rx="14" fill="#fafbfd" stroke="#e2e8f0" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="28" y="34" class="sans title">1 AIC : 2 AIV 环形工作区同步协议与单行空子核死锁反例</text>
+  <text x="28" y="54" class="sans subtitle">4 槽 GM 环形区解耦生产与消费；AIC 必须收齐双 AIV 回执才复用旧槽，空子核漏发信号必永久挂死</text>
+  <rect x="676" y="20" width="176" height="26" rx="13" fill="#fffbeb" stroke="#fcd34d" stroke-width="1"/>
+  <text x="764" y="37" text-anchor="middle" class="mono cs" font-weight="600" fill="#92400e">CrossCoreSetFlag / Wait</text>
+
+  <!-- ================= LEFT PANEL: SAFE 4-SLOT RING PROTOCOL ================= -->
+  <g filter="url(#sh8)">
+    <rect x="24" y="70" width="504" height="452" rx="12" fill="#ffffff" stroke="#059669" stroke-width="1.6"/>
+  </g>
+  <rect x="24" y="70" width="504" height="34" rx="12" fill="#ecfdf5"/>
+  <rect x="24" y="90" width="504" height="14" fill="#ecfdf5"/>
+  <text x="40" y="92" class="sans ct" fill="#065f46">✓ 正解协议：4 槽 GM 环形工作区 + 双向跨核握手与排空</text>
+
+  <!-- AIC Producer -->
+  <rect x="38" y="114" width="424" height="62" rx="9" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5"/>
+  <text x="250" y="135" text-anchor="middle" class="sans ct" fill="#1e40af">AIC 生产核 (pair = GetBlockIdx())</text>
+  <text x="250" y="153" text-anchor="middle" class="mono tiny" fill="#1d4ed8">wave 0..3 直接写槽 0..3；第 5 轮 (wave ≥ 4) 覆写前先 WaitFlag(slot+4)</text>
+  <text x="250" y="168" text-anchor="middle" class="sans tiny" fill="#3b82f6">收齐 AIV0 + AIV1 两份回执才复用旧槽，防踩踏未读数据</text>
+
+  <!-- Arrow AIC -> Ring -->
+  <line x1="196" y1="176" x2="196" y2="215" stroke="#d97706" stroke-width="2" marker-end="url(#arr-a8)"/>
+  <rect x="52" y="185" width="288" height="20" rx="10" fill="#fffbeb" stroke="#d97706"/>
+  <text x="196" y="198.5" text-anchor="middle" class="mono tiny" font-weight="700" fill="#92400e">Fixpipe 写槽 → CrossCoreSetFlag&lt;2,FIX&gt;(slot)</text>
+
+  <!-- 4-Slot GM Ring Workspace -->
+  <rect x="38" y="218" width="424" height="84" rx="9" fill="#f1f5f9" stroke="#64748b" stroke-width="1.4"/>
+  <text x="50" y="236" class="mono cs" font-weight="700" fill="#334155">GM 环形工作区 workspace[pair][slot = wave &amp; 3] (SLOTS = 4)</text>
+
+  <!-- 4 Slots -->
+  <rect x="48" y="246" width="94" height="44" rx="6" fill="#fef3c7" stroke="#d97706" stroke-width="1.6"/>
+  <text x="95" y="264" text-anchor="middle" class="mono cs" font-weight="700" fill="#92400e">Slot 0</text>
+  <text x="95" y="280" text-anchor="middle" class="sans tiny" fill="#b45309">wave 4 复用等 f4</text>
+
+  <rect x="150" y="246" width="94" height="44" rx="6" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.3"/>
+  <text x="197" y="264" text-anchor="middle" class="mono cs" font-weight="700" fill="#115e59">Slot 1</text>
+  <text x="197" y="280" text-anchor="middle" class="sans tiny" fill="#0d9488">wave 1 消费中</text>
+
+  <rect x="252" y="246" width="94" height="44" rx="6" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.3"/>
+  <text x="299" y="264" text-anchor="middle" class="mono cs" font-weight="700" fill="#115e59">Slot 2</text>
+  <text x="299" y="280" text-anchor="middle" class="sans tiny" fill="#0d9488">wave 2 消费中</text>
+
+  <rect x="354" y="246" width="98" height="44" rx="6" fill="#dbeafe" stroke="#2563eb" stroke-width="1.3"/>
+  <text x="403" y="264" text-anchor="middle" class="mono cs" font-weight="700" fill="#1e40af">Slot 3</text>
+  <text x="403" y="280" text-anchor="middle" class="sans tiny" fill="#2563eb">wave 3 刚写完</text>
+
+  <!-- Ring wrap arrows down to AIV0 and AIV1 -->
+  <path d="M184,302 L184,322 L140,322 L140,342" fill="none" stroke="#0d9488" stroke-width="1.8" marker-end="url(#arr-t8)"/>
+  <path d="M184,302 L184,322 L358,322 L358,342" fill="none" stroke="#0d9488" stroke-width="1.8" marker-end="url(#arr-t8)"/>
+  <rect x="172" y="311" width="156" height="19" rx="9" fill="#f0fdfa" stroke="#0d9488"/>
+  <text x="250" y="324" text-anchor="middle" class="mono tiny" font-weight="700" fill="#115e59">唤醒双子核 WaitFlag(slot)</text>
+
+  <!-- AIV 0 & AIV 1 -->
+  <rect x="38" y="346" width="204" height="86" rx="9" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.5"/>
+  <text x="140" y="366" text-anchor="middle" class="sans ct" fill="#115e59">AIV 0 (sub=0 · 上半行)</text>
+  <text x="50" y="385" class="mono tiny" fill="#0f766e">1. CrossCoreWaitFlag(slot)</text>
+  <text x="50" y="401" class="sans tiny" fill="#334155">2. 末行末列 MTE2 搬入 UB 后：</text>
+  <text x="50" y="418" class="mono tiny" font-weight="700" fill="#059669">3. SetFlag&lt;2,MTE2&gt;(slot+4)</text>
+
+  <rect x="256" y="346" width="206" height="86" rx="9" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.5"/>
+  <text x="359" y="366" text-anchor="middle" class="sans ct" fill="#115e59">AIV 1 (sub=1 · 下半行)</text>
+  <text x="268" y="385" class="mono tiny" fill="#0f766e">1. CrossCoreWaitFlag(slot)</text>
+  <text x="268" y="401" class="sans tiny" fill="#334155">2. 末行末列 MTE2 搬入 UB 后：</text>
+  <text x="268" y="418" class="mono tiny" font-weight="700" fill="#059669">3. SetFlag&lt;2,MTE2&gt;(slot+4)</text>
+
+  <!-- Green Return Highway on Right Side of Left Column (x=496) -->
+  <path d="M140,432 L140,442 L496,442 L496,145 L465,145" fill="none" stroke="#059669" stroke-width="2" marker-end="url(#arr-g8)"/>
+  <line x1="462" y1="390" x2="496" y2="390" stroke="#059669" stroke-width="2"/>
+  <circle cx="496" cy="390" r="3" fill="#059669"/>
+  <rect x="469" y="232" width="52" height="58" rx="8" fill="#ecfdf5" stroke="#059669" stroke-width="1.2"/>
+  <text x="495" y="249" text-anchor="middle" class="sans tiny" font-weight="700" fill="#065f46">双回执</text>
+  <text x="495" y="264" text-anchor="middle" class="mono tiny" font-weight="700" fill="#059669">slot+4</text>
+  <text x="495" y="279" text-anchor="middle" class="sans tiny" fill="#047857">(×2 齐)</text>
+
+  <!-- Bottom Drain Rule Box -->
+  <rect x="38" y="454" width="474" height="54" rx="8" fill="#ecfdf5" stroke="#6ee7b7"/>
+  <text x="50" y="474" class="sans cs" font-weight="700" fill="#065f46">末尾排空 (Drain)：退出前逆序 WaitFlag 收回最后 min(issued, 4) 个槽</text>
+  <text x="50" y="494" class="sans tiny" fill="#047857">归还时机：仅当最后一行块与最后一段列 MTE2 搬入后发回执，防提前覆写未读列。</text>
+
+  <!-- ================= RIGHT PANEL: FATAL DEADLOCK COUNTEREXAMPLE ================= -->
+  <g filter="url(#sh8)">
+    <rect x="542" y="70" width="314" height="452" rx="12" fill="#ffffff" stroke="#dc2626" stroke-width="1.6"/>
+  </g>
+  <rect x="542" y="70" width="314" height="34" rx="12" fill="#fee2e2"/>
+  <rect x="542" y="90" width="314" height="14" fill="#fee2e2"/>
+  <text x="558" y="92" class="sans ct" fill="#991b1b">✗ 致命反例：空子核漏发回执死锁</text>
+
+  <!-- Trigger condition -->
+  <rect x="558" y="114" width="282" height="44" rx="8" fill="#fef2f2" stroke="#fca5a5"/>
+  <text x="699" y="133" text-anchor="middle" class="mono cs" font-weight="700" fill="#991b1b">触发边界：rows = 1, cols ≤ 128</text>
+  <text x="699" y="150" text-anchor="middle" class="sans tiny" fill="#7f1d1d">AIV0 得 [0, 1) · AIV1 得空区间 [1, 1)</text>
+
+  <!-- AIV0 vs AIV1 split -->
+  <rect x="558" y="172" width="134" height="94" rx="8" fill="#ecfdf5" stroke="#059669" stroke-width="1.3"/>
+  <text x="625" y="192" text-anchor="middle" class="sans cs" font-weight="700" fill="#065f46">AIV 0 (有任务)</text>
+  <text x="625" y="211" text-anchor="middle" class="sans tiny" fill="#334155">搬入行 0 并计算</text>
+  <rect x="570" y="224" width="110" height="30" rx="5" fill="#d1fae5" stroke="#059669"/>
+  <text x="625" y="238" text-anchor="middle" class="sans tiny" font-weight="700" fill="#065f46">✓ 发出回执 1/2</text>
+  <text x="625" y="250" text-anchor="middle" class="mono tiny" fill="#047857">(slot + 4)</text>
+
+  <rect x="706" y="172" width="134" height="94" rx="8" fill="#fef2f2" stroke="#dc2626" stroke-width="1.8"/>
+  <text x="773" y="192" text-anchor="middle" class="sans cs" font-weight="700" fill="#991b1b">AIV 1 (空区间!)</text>
+  <text x="773" y="210" text-anchor="middle" class="mono tiny" fill="#991b1b">if (rb &gt;= re)</text>
+  <text x="773" y="223" text-anchor="middle" class="mono tiny" font-weight="700" fill="#dc2626">  continue;</text>
+  <rect x="716" y="232" width="114" height="24" rx="5" fill="#fee2e2" stroke="#dc2626"/>
+  <text x="773" y="248" text-anchor="middle" class="sans tiny" font-weight="700" fill="#991b1b">✗ 漏发回执 2/2!</text>
+
+  <!-- Convergence arrows into Deadlock box -->
+  <line x1="625" y1="266" x2="625" y2="314" stroke="#059669" stroke-width="1.6" stroke-dasharray="4,2" marker-end="url(#arr-g8)"/>
+  <text x="616" y="294" text-anchor="end" class="sans tiny" font-weight="600" fill="#059669">仅到 1 份</text>
+
+  <line x1="773" y1="266" x2="773" y2="314" stroke="#dc2626" stroke-width="2.2" marker-end="url(#arr-r8)"/>
+  <rect x="716" y="279" width="114" height="20" rx="10" fill="#fee2e2" stroke="#dc2626"/>
+  <text x="773" y="292.5" text-anchor="middle" class="sans tiny" font-weight="700" fill="#991b1b">缺失第 2 份信号!</text>
+
+  <!-- Permanent Hang Point Box -->
+  <rect x="558" y="318" width="282" height="90" rx="9" fill="#fee2e2" stroke="#dc2626" stroke-width="2"/>
+  <text x="699" y="340" text-anchor="middle" class="sans ct" fill="#991b1b">⛔ AIC 永久挂死点 (Deadlock)</text>
+  <text x="699" y="359" text-anchor="middle" class="mono cs" font-weight="700" fill="#7f1d1d">CrossCoreWaitFlag&lt;2&gt;(slot + 4)</text>
+  <text x="699" y="378" text-anchor="middle" class="sans tiny" fill="#991b1b">硬件计数永远差 1 → 永不返回！</text>
+  <text x="699" y="396" text-anchor="middle" class="sans tiny" fill="#7f1d1d">• 单任务卡在末尾 drain  • 多任务卡在第 5 轮复用</text>
+
+  <!-- Green Fix Patch -->
+  <rect x="558" y="422" width="282" height="86" rx="9" fill="#ecfdf5" stroke="#059669" stroke-width="1.5"/>
+  <text x="572" y="442" class="sans cs" font-weight="700" fill="#065f46">救命修复：空子核 continue 前务必补发回执</text>
+  <rect x="570" y="450" width="258" height="48" rx="6" fill="#ffffff" stroke="#6ee7b7"/>
+  <text x="580" y="465" class="mono tiny" fill="#064e3b">if (rb &gt;= re) {</text>
+  <text x="590" y="479" class="mono tiny" font-weight="700" fill="#059669">CrossCoreSetFlag&lt;2,PIPE_MTE2&gt;(slot+4);</text>
+  <text x="590" y="492" class="mono tiny" fill="#064e3b">continue; }</text>
+</svg>

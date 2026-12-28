@@ -1,0 +1,48 @@
+[
+  {
+    "id": "q1",
+    "type": "choice",
+    "prompt": "2026 年学习并查找华为官方最新 Ascend C 算子开发样例与 CANN 9.0+ 高性能调优实践（Perf Stories），以下关于官方代码仓定位的说法哪项完全正确？",
+    "options": [
+      "优先克隆 github.com/Ascend/samples，因为它的 master 分支持续同步最新的 operator/ascendc 与 CANN 9.x 融合算子",
+      "gitee.com/ascend/samples 仍是唯一活跃维护主仓，GitCode 上没有任何官方 CANN 样例仓库",
+      "gitee.com/ascend/samples 已停止维护并归档经典 CANN 8.x 样例，现役 Ascend C 开发样例与高性能调优知识库分别迁移至 gitcode.com/cann/asc-devkit 与 gitcode.com/cann/cann-samples；github.com/Ascend/samples 停留在早期 CANN 5.1 时代，不含 operator/ascendc",
+      "所有高阶 API（Softmax/LayerNorm/Matmul）样例都只存在于 gitee.com/ascend/samples/operator/ascendc/3_libraries 目录下"
+    ],
+    "answer": "C",
+    "explain": "核实官方仓现状：github.com/Ascend/samples 停留在 CANN 5.1 时代（无 operator/ascendc）；gitee.com/ascend/samples 首页已公告停止维护，并将 Ascend C 开发样例（含丰富的 03_basic_api / 04_advanced_api）迁至 gitcode.com/cann/asc-devkit，高性能实战调优案例（13+ Perf Stories）迁至 gitcode.com/cann/cann-samples。"
+  },
+  {
+    "id": "q2",
+    "type": "choice",
+    "prompt": "在 FrameworkLaunch 标准算子工程中，aclnn 对外提供 aclnnXxxGetWorkspaceSize 与 aclnnXxx 两段式接口。以下哪项最准确地解释了这样设计的核心工程原因？",
+    "options": [
+      "因为 NPU 硬件指令不支持单次 C++ 函数调用，必须拆成两个函数绕过编译器限制",
+      "动态 Shape 算子的 Workspace 大小需在 Stage 1 运行时经 Tiling 计算得出，交由调用方或框架内存池（如 PyTorch 显存池）统一分配后，再在 Stage 2 异步下发至 Stream，避免算子内部私自 malloc/free 破坏内存复用与流水线",
+      "GetWorkspaceSize 负责在 Host CPU 上把整个算子算完，Stage 2 只负责把结果拷贝回显存",
+      "两段式接口仅用于 CPU 孪生调试，NPU 真机上板时会自动合并为 <<<>>> 直调"
+    ],
+    "answer": "B",
+    "explain": "两段式设计实现了“Host 校验/Tiling/Workspace 测算”与“Device 异步下发”解耦：一方面动态 Shape 下中间缓存大小只能在运行时计算，另一方面把显存申请权留给上层框架内存池，避免内部 aclrtMalloc 带来的同步停顿与碎片问题。"
+  },
+  {
+    "id": "q3",
+    "type": "choice",
+    "prompt": "在 Atlas A2 / Ascend 910B（1 AIC : 2 AIV 分离架构）上开发类似 MatmulLeakyReluCustom 的高阶融合算子，关于 op_host 侧的 TilingFunc 写法，以下哪一项存在致命隐患？",
+    "options": [
+      "在 TilingFunc 中结合 PlatformAscendC 获取核数，用 cubeTiling.SetDim(GetCoreNumAiv()) 配置切分份数，并调用 context->SetBlockDim(GetCoreNumAic()) 发射核组",
+      "使用 context->SetTilingKey(key) 配合 Kernel 侧 TILING_KEY_IS(key) 在编译期裁剪分支，降低指令体积与 icache miss",
+      "声明 Workspace 时只写 currentWorkspace[0] = userWorkspaceSize，忽略 ascendcPlatform.GetLibApiWorkSpaceSize() 系统空间",
+      "通过 BEGIN_TILING_DATA_DEF / TILING_DATA_FIELD_DEF_STRUCT 嵌套 TCubeTiling，并调用 SaveToBuffer 与 SetDataSize 序列化参数"
+    ],
+    "answer": "C",
+    "explain": "Matmul、Softmax 等高阶 API 在分离架构上依赖 CANN 系统 Workspace（用于 AIC-AIV 中转与临时缓存）。若漏加 ascendcPlatform.GetLibApiWorkSpaceSize()，或 Kernel 侧未按 GetUserWorkspace(workspace) 避开系统区，上 NPU 后极易触发 Workspace 越界踩踏或 AICORE_EXCEPTION，可通过 msSanitizer --tool=memcheck 捕获。"
+  },
+  {
+    "id": "q4",
+    "type": "text",
+    "prompt": "你在开发一个带非 32B 对齐尾块、且使用 SetAtomicAdd 归约写回 GM 的多核 Ascend C 算子时，测试发现：① 非对齐列数下输出偶尔偏大；② 连续运行两次算子，第二次结果是第一次的两倍；③ 某次修改条件分支后真机直接卡死超时。请分别指出这三个现象最可能的根因，并写出对应的官方排障工具命令与修复做法。",
+    "answer": "1) 非对齐列数结果偏大：大概率是 DataCopyPad 的 DataCopyExtParams 混淆了单位（GM 侧 blockLen/stride 单位是 Byte，UB 侧 stride 单位是 32B Block），或 isPad=true 补 0/脏值污染了归约/计算（如 Exp(0)=1 或 ReduceMin 补 0），修复时核对字节/块单位、按需用 SetPadValue 设安全填充值，且写回 GM 必须用 DataCopyPad 按有效字节数裁剪写出。\n2) 连续运行结果翻倍：SetAtomicAdd 是向 GM 原有值累加，且开启后会保持硬件原子态；根因是启动前未对目标 GM 清零（aclrtMemset 或 Fill + SyncAll），或写回结束后漏调 SetAtomicNone() 污染了后续搬运。\n3) 真机卡死超时：典型核间同步死锁——条件分支导致部分核跳过了 SyncAll()，或 blockDim 超过可用物理核数，或 CrossCoreSetFlag/WaitFlag 未成对匹配。\n4) 官方排障闭环：先开启 -sanitizer 编译插桩，依次跑 mssanitizer --tool=memcheck（抓 GM/UB/Workspace 越界与非法对齐）、--tool=racecheck（抓数据竞争）、--tool=synccheck（抓未配对同步/死锁）与 --tool=initcheck（抓未初始化读），配合 -r cpu 孪生调试与 DumpTensor 定位到具体源码行。",
+    "explain": "这三个现象精准对应 CANN-Samples 中最高频的三大工程深坑（DataCopyPad 单位与 Padding 污染、SetAtomicAdd 清零与配对关闭、SyncAll 控制流死锁），结合 msSanitizer 四件套与 CPU 孪生调试形成标准化定位闭环，是校招/社招算子排障题的满分答法。"
+  }
+]

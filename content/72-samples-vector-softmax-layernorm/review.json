@@ -1,0 +1,42 @@
+[
+  {
+    "id": "r1",
+    "title": "ReduceSum 误传对齐步距 pitch 导致非对齐隐藏维 D 的平方和被尾部脏数据污染",
+    "source_ref": "`CANN-Samples: operator/ascendc/4_best_practices/rmsnorm`",
+    "scenario": "开发者为了让 UB 内行偏移对齐 32B，定义了 pitch = AlignUp(D, 16)，并在 D = 64 的用例下全部通过；但一测 D = 37，从第 2 行开始所有输出整体偏小。请指出引发归约污染的那一行。",
+    "start_line": 36,
+    "code": "uint32_t pitch = (D_ + 15u) & ~15u;\nLocalTensor<float> xRow = xLocal[r * pitch];\nMul(work, xRow, xRow, D_);\nPipeBarrier<PIPE_V>();\nReduceSum(redTmp, work, pitch);\nSetFlag<HardEvent::V_S>(EVENT_ID2);\nWaitFlag<HardEvent::V_S>(EVENT_ID2);\nfloat invRms = 1.0f / std::sqrt(redTmp.GetValue(0) / static_cast<float>(D_) + eps_);",
+    "categories": [
+      "归约尾部脏数据污染",
+      "跨流水线同步缺失",
+      "UB 容量溢出"
+    ],
+    "bug_lines": [
+      40
+    ],
+    "category": "归约尾部脏数据污染",
+    "trigger": "任意非 16 倍数的隐藏维 D（例如 D = 37、pitch = 48），work[37..47] 未被本行 Mul 覆盖而残留脏值。",
+    "impact": "ReduceSum 把尾部 11 个脏元素一起加进 sumSq，导致计算出的 rms 失真、整行归一化结果错误。",
+    "fix": "将第 40 行改为 ReduceSum(redTmp, work, D_);，确保归约长度严格等于真实有效列数 D_。"
+  },
+  {
+    "id": "r2",
+    "title": "误用 PipeBarrier<PIPE_V> 代替 MTE2_V 同步导致 Vector 读入未搬完的 TBuf 数据",
+    "source_ref": "`CANN-Samples: operator/ascendc/3_lib/softmax_custom`",
+    "scenario": "工程师用 TBuf<VECCALC> 存输入行块，在 MTE2 DataCopyPad 搬完后顺手写了一句 PipeBarrier<PIPE_V>()，以为这样就能等搬运完成再启动 Vector 平方计算，结果仿真器直接报 MTE2_V RAW 冒险。找出写错同步原语的那一行。",
+    "start_line": 18,
+    "code": "WaitFlag<HardEvent::V_MTE2>(EVENT_ID0);\nfor (uint32_t r = 0u; r < curRows; ++r) {\n    DataCopyPad(xLocal[r * pitch_], xG_[static_cast<uint64_t>(gRow + r) * D_], D_);\n}\nPipeBarrier<PIPE_V>();\nMul(work, xLocal, xLocal, D_);",
+    "categories": [
+      "归约尾部脏数据污染",
+      "跨流水线同步缺失",
+      "32B 对齐违规"
+    ],
+    "bug_lines": [
+      22
+    ],
+    "category": "跨流水线同步缺失",
+    "trigger": "所有使用 TBuf 经 MTE2 搬入数据并由 Vector 消费的行块都会触发 MTE2→V RAW 冒险。",
+    "impact": "PipeBarrier<PIPE_V>() 只阻塞 Vector 流水线自身的前后指令，完全不等待 MTE2 搬运结束；Vector 会抢跑读取尚未写完的 xLocal 缓冲。",
+    "fix": "将第 22 行替换为成对的跨流水线事件同步：SetFlag<HardEvent::MTE2_V>(EVENT_ID0); WaitFlag<HardEvent::MTE2_V>(EVENT_ID0);。"
+  }
+]

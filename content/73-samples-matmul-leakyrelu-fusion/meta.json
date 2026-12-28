@@ -1,0 +1,14 @@
+{
+  "id": "73-samples-matmul-leakyrelu-fusion",
+  "title": "03｜CANN-Samples 融合标杆：MatmulLeakyReluCustom 矩阵与激活协同融合",
+  "order": 73,
+  "category": "CANN-Samples 实战",
+  "tags": [
+    "CANN-Samples",
+    "MatmulLeakyRelu",
+    "Cube+Vector 融合",
+    "Mix 算子",
+    "跨核同步"
+  ],
+  "summary": "紧扣 CANN-Samples 最著名融合标杆 MatmulLeakyReluCustom：剖析分离调用的 HBM 带宽浪费，亲手编写 1 AIC : 2 AIV 混合融合算子，打通 Mmad → Fixpipe(DEQF16) → 2 槽环形跨核同步 → AIV 正负分解 LeakyReLU 全链路并杜绝空子核死锁。"
+}

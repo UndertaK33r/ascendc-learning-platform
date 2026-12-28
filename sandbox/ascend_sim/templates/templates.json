@@ -1,0 +1,90 @@
+{
+  "arch": "Ascend 910B (Simulated)",
+  "version": "1.0.0",
+  "templates": [
+    {
+      "id": "01_add_custom",
+      "filename": "01_add_custom.cpp",
+      "title": "01 · Vector AddCustom 三级流水",
+      "level": "入门",
+      "category": "Vector 基础",
+      "tags": ["TPipe", "TQue", "DataCopy", "Add", "FP16"],
+      "description": "经典昇腾 910B Vector 算子三段式流水（CopyIn -> Compute -> CopyOut），展示多核切分、TQue 隐式同步与 32B 对齐搬运。",
+      "highlights": [
+        "8 个 Vector 核并行切分 16,384 个 FP16 元素",
+        "TQue<VECIN/VECOUT> 自动完成 MTE2->V 与 V->MTE3 流水同步",
+        "IEEE-754 binary16 逐位对拍"
+      ]
+    },
+    {
+      "id": "02_double_buffer_leaky_relu",
+      "filename": "02_double_buffer_leaky_relu.cpp",
+      "title": "02 · 双缓冲 LeakyReLU 与非对齐尾块",
+      "level": "进阶",
+      "category": "性能优化",
+      "tags": ["DoubleBuffer", "DataCopyPad", "TBuf", "Relu", "Muls"],
+      "description": "使用 BUFFER_NUM=2 乒乓双缓冲实现 MTE2/Vector/MTE3 流水重叠，并通过 DataCopyPad 安全处理非 32B 对齐尾块。",
+      "highlights": [
+        "BUFFER_NUM=2 双缓冲隐藏搬运延迟，流水线显著重叠",
+        "1003 个非对齐 float 元素 + 末尾 16 哨兵零踩写验证",
+        "TBuf<VECCALC> 片上临时缓冲零拷贝复用"
+      ]
+    },
+    {
+      "id": "03_pertoken_dequant",
+      "filename": "03_pertoken_dequant.cpp",
+      "title": "03 · Per-Token + Per-Channel 反量化",
+      "level": "量化",
+      "category": "大模型量化",
+      "tags": ["Brcb", "CAST_RINT", "MTE2_V", "MTE2_S", "Dequant"],
+      "description": "实现 W8A8 大模型量化核心反量化流水：Brcb 行尺度广播、Per-Channel 列尺度相乘、显式 MTE2_S/MTE2_V 屏障及银行家舍入。",
+      "highlights": [
+        "Brcb 将 8 个行尺度扩展为 8 组 32B 向量广播块",
+        "显式 SetFlag/WaitFlag 演示 TBuf 的 MTE2_V、MTE2_S、V_MTE3 同步",
+        "CAST_RINT 银行家舍入（2.5->2, 3.5->4, -2.5->-2, -3.5->-4）精确验证"
+      ]
+    },
+    {
+      "id": "04_matmul_cube_custom",
+      "filename": "04_matmul_cube_custom.cpp",
+      "title": "04 · Cube Matmul INT8 + Fixpipe DEQF16",
+      "level": "矩阵",
+      "category": "DaVinci Cube",
+      "tags": ["L1", "L0A", "L0B", "L0C", "Mmad", "Fixpipe", "DEQF16"],
+      "description": "完整复现达芬奇 Cube 引擎存储层级 GM -> L1 -> L0A/L0B -> L0C -> GM，演示 K 维累加分块与 Fixpipe 随路 DEQF16 反量化。",
+      "highlights": [
+        "L1(A1/B1) / L0A / L0B / L0C 五级片上容量实时核算",
+        "完整 MTE2_MTE1 / MTE1_M / M_MTE1 / MTE1_MTE2 / FIX_M 硬件屏障",
+        "Fixpipe DEQF16 按 IEEE-754 float32 deqScalar 直接量化输出 FP16"
+      ]
+    },
+    {
+      "id": "05_aic_aiv_coop_ring",
+      "filename": "05_aic_aiv_coop_ring.cpp",
+      "title": "05 · 1 AIC : 2 AIV 跨核环形握手与防死锁",
+      "level": "同步",
+      "category": "异构协同",
+      "tags": ["MixAicAiv", "CrossCoreSetFlag", "CrossCoreWaitFlag", "RingBuffer"],
+      "description": "在 910B 分离式架构上实现 1 AIC 协同 2 AIV 的环形槽位流水线，重点演练空子核（myRows=0）仍须参与握手与尾部 Drain。",
+      "highlights": [
+        "2 组 1 AIC : 2 AIV 协作对并发运行 SLOTS=2 环形工作区",
+        "刻意构造第 9 个 Tile 使 AIV1 为空子核，示范防死锁黄金法则",
+        "全自动死锁探测与 AIC/AIV 槽位归还/Drain 计数校验"
+      ]
+    },
+    {
+      "id": "06_mini_gmm_a8w8",
+      "filename": "06_mini_gmm_a8w8.cpp",
+      "title": "06 · 决赛迷你版：GroupedMatmulPerTokenQuant",
+      "level": "综合实战",
+      "category": "MoE 算子",
+      "tags": ["GMM", "MoE", "A8W8", "EmptyExpert", "MixAicAiv", "PerTokenQuant"],
+      "description": "端到端实现 MoE A8W8 分组量化矩阵乘，完整集成空专家过滤、专家权重缓存、1:2 跨核环形流水、单 token 空子核防死锁与数值逐位对拍。",
+      "highlights": [
+        "5 专家含空专家（groupList[1]=0）、非对齐尾块（41 tokens）与 1-token 边界",
+        "AIC 专家切换按需加载权重 + 1:2 跨核环形缓冲 + 尾部 Drain",
+        "AIV DataCopyPad 搬运非对齐 xScale + MTE2_S 屏障 + Per-Channel/Per-Token 反量化"
+      ]
+    }
+  ]
+}
