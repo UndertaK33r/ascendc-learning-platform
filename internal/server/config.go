@@ -1,4 +1,4 @@
-package main
+package server
 
 // AI 配置的持久化。
 //

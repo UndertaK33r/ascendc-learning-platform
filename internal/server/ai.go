@@ -1,4 +1,4 @@
-package main
+package server
 
 // AI 助教：把"题目 + 你写的代码 + 测试输出 + 你的困惑"一起发给大模型。
 //

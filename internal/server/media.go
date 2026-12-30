@@ -1,4 +1,4 @@
-package main
+package server
 
 // 只读安全媒体服务：
 //   GET /media/{path...} —— 读取本地 media/ 目录下的教学图解（SVG / PNG / JPG / WebP）

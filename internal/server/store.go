@@ -1,4 +1,4 @@
-package main
+package server
 
 // 学习进度存储。
 //

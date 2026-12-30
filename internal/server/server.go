@@ -1,4 +1,4 @@
-package main
+package server
 
 // 学习平台的主程序：HTTP 服务 + 六个 API + 一个单页前端。
 //
@@ -12,7 +12,6 @@ package main
 
 import (
 	"context"
-	"embed"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -25,12 +24,9 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
-)
 
-// 嵌入由 Vite 构建出的 Vue 3 + DouUI 单页前端产物（web/dist）。
-//
-//go:embed all:web/dist
-var webFS embed.FS
+	"learnplatform/web"
+)
 
 type Server struct {
 	sourceDir  string
@@ -82,7 +78,7 @@ func (s *Server) setAIState(c *AIClient, keyCleared bool) {
 	s.aiMu.Unlock()
 }
 
-func main() {
+func Run() {
 	var (
 		addr      = flag.String("addr", "127.0.0.1:8789", "监听地址（默认 8789，方便与原版 8788 并行对比）")
 		contentD  = flag.String("content", "content", "课程目录")
@@ -191,7 +187,7 @@ func main() {
 	mux.HandleFunc("POST /api/config/models", s.handleListModels)
 	mux.HandleFunc("GET /media/{path...}", s.handleMedia)
 
-	sub, _ := fs.Sub(webFS, "web/dist")
+	sub, _ := fs.Sub(web.DistFS, "dist")
 	fileServer := http.FileServer(http.FS(sub))
 	mux.Handle("GET /", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := strings.TrimPrefix(r.URL.Path, "/")

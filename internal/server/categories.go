@@ -1,4 +1,4 @@
-package main
+package server
 
 // 课程分类（手动归类的覆盖层）。
 //

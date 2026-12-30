@@ -1,4 +1,4 @@
-package main
+package server
 
 // 沙箱执行：把学生代码丢进一次性容器里跑测试。
 //

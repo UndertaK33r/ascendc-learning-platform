@@ -1,4 +1,4 @@
-package main
+package server
 
 // AI 历史聊天会话存储（data/chats.json）。
 //

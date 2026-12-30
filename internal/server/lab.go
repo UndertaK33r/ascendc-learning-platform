@@ -1,4 +1,4 @@
-package main
+package server
 
 // 910B 算子仿真实验室后端接口：
 //   GET  /api/lab/templates —— 读取 sandbox/ascend_sim/templates 下的模板清单与 .cpp 源码

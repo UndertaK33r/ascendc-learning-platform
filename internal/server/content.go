@@ -1,4 +1,4 @@
-package main
+package server
 
 // 课程内容的加载层。
 //

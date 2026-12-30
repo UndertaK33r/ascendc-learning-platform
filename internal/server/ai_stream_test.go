@@ -1,4 +1,4 @@
-package main
+package server
 
 import (
 	"bufio"
@@ -969,7 +969,7 @@ func TestReadingLessonAutoDoneAndUnlockedResultsPersistence(t *testing.T) {
 }
 
 func TestLabTemplatesLoadRealHighlights(t *testing.T) {
-	list := loadLabTemplates("sandbox/ascend_sim/templates")
+	list := loadLabTemplates(filepath.Join("..", "..", "sandbox", "ascend_sim", "templates"))
 	if len(list) < 6 {
 		t.Fatalf("expected >=6 real lab templates, got %d", len(list))
 	}

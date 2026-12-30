@@ -1,13 +1,14 @@
-package main
+package server
 
 import (
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 )
 
 func TestExtractExerciseCasesAllLessons(t *testing.T) {
-	store := NewLessonStore("content")
+	store := NewLessonStore(filepath.Join("..", "..", "content"))
 	if err := store.Reload(); err != nil {
 		t.Fatalf("Reload failed: %v", err)
 	}
