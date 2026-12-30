@@ -6,7 +6,11 @@
 
 Ascend 910B 采用 Cube 与 Vector 分离架构，每个逻辑 Task Group 包含 `1` 个 Cube 核与 `2` 个 Vector 核，因此核函数声明使用 `__mix__(1, 2)`。同一份核函数代码通过编译期分支 `if ASCEND_IS_AIC` 与 `if ASCEND_IS_AIV` 区分两侧逻辑：
 
-![AIC 与 AIV 1:2 跨核环状同步示意](/media/diagrams/08-aic-aiv-ring-sync.svg)
+![融合前串行执行时序](/media/official/serial_timeline_before_fusion.png)
+
+![融合后 Cube 与 Vector 流水重叠时序](/media/official/pipeline_timeline_after_fusion.png)
+
+![基础 API CV 融合算子数据流与跨核同步](/media/official/cv_basic_api_dataflow.png)
 
 当主机侧以 `numBlocks = M / singleCoreM` 启动时，AIC 侧的 `AscendC::GetBlockIdx()` 取值为 `0 .. numBlocks-1`；AIV 侧则是它的两倍，因此每个 AIV 核通过 `GetBlockIdx() / 2` 找到自己配对的那个 AIC 核的输出块，再通过 `GetBlockIdx() % 2` 判断自己负责上半块 `baseM / 2` 行还是下半块 `baseM / 2` 行。这种 `1:2` 协同映射正是阅读工业级融合算子和竞赛决赛源码时的必备基础。
 

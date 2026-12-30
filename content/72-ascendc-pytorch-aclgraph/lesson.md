@@ -2,7 +2,9 @@
 
 写好一个独立运行的 `.asc` 算子后，最终目标往往是把它接入 PyTorch 训练或推理模型，并在低时延场景下消除频繁启动算子带来的 Host 调度开销。本节依据官方 `cann-learning-hub` 第 `07.02` 与第 `08.02` 课，梳理两条 PyTorch 绑定路线以及 `Aclgraph` 入图原理。
 
-![PyTorch 算子接入路径与 Aclgraph 执行链路](/media/diagrams/18-pytorch-aclgraph.svg)
+![pybind11 封装调用流程](/media/official/pybind_process_flow.png)
+
+![NPUGraph 捕获与重放优势示意](/media/official/npugraph.jpg)
 
 ## 一、把 `.asc` Kernel 接入 PyTorch 的两种官方方式
 

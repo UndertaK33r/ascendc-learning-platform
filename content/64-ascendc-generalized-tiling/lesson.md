@@ -8,7 +8,13 @@
 
 以官方 `cann-learning-hub` 的经典算例 `shape=(1, 660)`、`dtype=half`、`4` 核、`UB` 单核上限 `768 B` 为例，可以清晰走完一次完整推导。首先进行 `32B` 向上补齐：`660` 个 `half` 共占 `1320 B`，除以 `32` 向上取整得 `42` 个 `32B` 数据块，对齐后总长度为 `42 × 32 = 1344 B`，即 `672` 个 `half` 元素。接着进行核间拆分：将 `42` 个块平均分给 `4` 个核，基础每核为 `42 / 4 = 10` 块，剩余 `42 % 4 = 2` 块。为了避免把所有剩余工作压给最后一个核形成拖尾木桶效应，通常把余数分散给前两个核，于是前两个核即大核各分得 `11` 块共 `352 B`，后两个核即小核各分得 `10` 块共 `320 B`。
 
-随后是核内切分：在双缓冲 `Add` 需要三组双缓冲队列且 UB 容量为 `768 B` 的约束下，单个缓冲槽可用容量为 `768 / 6 = 128 B`，恰好对应 `4` 个 `32B` 块。于是大核的 `11` 块拆为 `2` 个满块 `4` 块加 `1` 个尾块 `3` 块；小核的 `10` 块拆为 `2` 个满块 `4` 块加 `1` 个尾块 `2` 块。这就是官方泛化 `TilingData` 中经常出现的八字段结构来源：`smallCoreDataNum`、`bigCoreDataNum`、`finalBigTileNum`、`finalSmallTileNum`、`tileDataNum`、`smallTailDataNum`、`bigTailDataNum` 以及 `tailBlockNum`。
+随后是核内切分：在双缓冲 `Add` 需要三组双缓冲队列且 UB 容量为 `768 B` 的约束下，单个缓冲槽可用容量为 `768 / 6 = 128 B`，恰好对应 `4` 个 `32B` 块。于是大核的 `11` 块拆为 `2` 个满块 `4` 块加 `1` 个尾块 `3` 块；小核的 `10` 块拆为 `2` 个满块 `4` 块加 `1` 个尾块 `2` 块。
+
+![输入 32B 向上对齐示意](/media/official/align_32.png)
+
+![大小核核间数据拆分示意](/media/official/core_data_split.png)
+
+![核内主块与尾块切分示意](/media/official/intra_kernel_partition.png)这就是官方泛化 `TilingData` 中经常出现的八字段结构来源：`smallCoreDataNum`、`bigCoreDataNum`、`finalBigTileNum`、`finalSmallTileNum`、`tileDataNum`、`smallTailDataNum`、`bigTailDataNum` 以及 `tailBlockNum`。
 
 ## 二、非 32B 对齐尾块与 DataCopyPad
 

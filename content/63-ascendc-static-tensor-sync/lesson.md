@@ -21,7 +21,11 @@ auto zLocal = ubAllocator.Alloc<float, TILE_LENGTH>();
 
 脱离 `TQue` 之后，向量核内至少有三条硬件流水并行工作：`MTE2` 负责从 GM 搬入 UB，`V` 即 Vector 负责在 UB 内运算，`MTE3` 负责把结果从 UB 写回 GM。显式同步可以分为同流水依赖与跨流水依赖两类。同流水内部的先后顺序依赖用 `AscendC::PipeBarrier<PIPE_V>()` 保护；跨流水依赖则必须成对调用 `SetFlag<HardEvent>(eventId)` 与 `WaitFlag<HardEvent>(eventId)`。
 
-![静态 Tensor 线性布局与正/反向显式同步](/media/diagrams/17-static-tensor-sync.svg)
+![静态 Tensor 基本计算流程](/media/official/1_basic_compute_flow.svg)
+
+![跨流水同步与反向同步关系](/media/official/3_pipeline_sync.svg)
+
+![静态 Tensor 完整流水执行时序](/media/official/4_pipeline_flow.svg)
 
 只写正向同步是初学者最容易犯的错误。正向同步确保“数据就绪后才开始消费”：`MTE2` 完成 `DataCopy` 后发出 `MTE2_V`，`V` 在执行算术计算前等待 `MTE2_V`；`V` 完成计算后发出 `V_MTE3`，`MTE3` 在写回 GM 前等待 `V_MTE3`。然而一旦进入多轮循环，第 `i+1` 轮的 `MTE2` 会立刻试图往同一块 `xLocal`、`yLocal` 写入新数据，如果第 `i` 轮的 `V` 尚未读完，就会发生严重的数据覆盖；同理，第 `i+1` 轮的 `V` 如果在第 `i` 轮的 `MTE3` 读完 `zLocal` 之前就把新结果写进去，写回 GM 的就会是错乱的半成品。
 

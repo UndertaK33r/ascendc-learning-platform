@@ -6,11 +6,13 @@
 
 `TPipe` 统一管理核内片上缓冲区的分配与同步事件池，`TQue<TPosition::VECIN, BUFFER_NUM>` 与 `TQue<TPosition::VECOUT, BUFFER_NUM>` 则分别连接搬入与计算、计算与搬出两个相邻阶段。数据流经每个队列时必须严格遵循四步闭环：生产端调用 `AllocTensor` 申请空闲槽位，填充完毕后调用 `EnQue` 推入队列并自动释放上游完成信号；消费端调用 `DeQue` 等待并取出就绪张量，使用完成后调用 `FreeTensor` 归还槽位。只要漏掉一次 `FreeTensor`，队列槽位就会在循环数轮后彻底耗尽，导致硬件流水线永久挂起。
 
-![AddCustom 三级流水全生命周期](/media/diagrams/03-addcustom-3stage-pipeline.svg)
+![流水线并行示意图](/media/official/pipeline_parallelism_schematic.png)
+
+![矢量编程范式：CopyIn → Compute → CopyOut](/media/official/vector_programming_paradigm.png)
 
 `TQue` 的模板第二个参数 `BUFFER_NUM` 决定每个队列在 UB 中预留的槽位数。设为 `2` 时即开启双缓冲：当 Vector 正在处理第 `i` 块数据时，MTE2 可以同时把第 `i+1` 块数据搬入另一块空闲槽位，MTE3 则可以把第 `i-1` 块计算结果异步写回显存。代价是每个队列占用的 UB 容量翻倍，因此必须核算总字节数不能超过 `192 KiB`。
 
-![Tiling 切分与 Double Buffer 时间轴重叠](/media/diagrams/04-tiling-and-double-buffer.svg)
+![串行执行与 Double Buffer 流水重叠对比](/media/official/serial_vs_double_buffer.png)
 
 ## 二、官方 AddCustom 双缓冲写法逐段解析
 

@@ -2,7 +2,7 @@
 
 > 本课对标 [CANN 社区版最新 Ascend C 算子开发指南](https://www.hiascend.com/document/detail/zh/CANNCommunityEdition/latest/programug/Ascendcopdevg/docs/zh/guide) 与 GitCode 源文档 [cann/asc-devkit（`docs/zh/guide`）](https://gitcode.com/cann/asc-devkit/tree/master/docs/zh/guide)（完整精读与 `50–56` / `60–68` / `70–75` 映射见 `research/2026-12-cann-community-guide-notes.md`）。学完你能按官方最新蓝图选定 **SIMD/SIMT、API 层级、核型声明与四步排障工具**。
 
-![CANN 社区版 Ascend C 算子开发 6 步全链路与工具链总览](/media/diagrams/02-cann-dev-workflow.svg)
+![工程化算子实现全流程](/media/official/operator_implementation_flow.png)
 
 ## 一、编程范式演进：SIMD vs SIMT 与混合编程
 
@@ -38,7 +38,7 @@ Device 入口 `extern "C" __global__ __aicore__ void xxx(GM_ADDR x, ..., GM_ADDR
 
 Host 侧 `op_host` 五件套：`BEGIN_TILING_DATA_DEF` + `REGISTER_TILING_DATA_CLASS` → `InferShape` / `InferDataType` → `TilingFunc`（`SetBlockDim`、`SetTilingKey`、用户 Workspace 独立按 **512 B** 对齐并加 `16 MiB` 系统区）→ `ops::OpDef` → `OP_ADD(XxxCustom)`，衔接 `aclnn` 两段式调用与 `TILING_KEY_IS` 编译期特化。
 
-![TilingKey 编译期模板分发与 aclnn 两段式工程架构](/media/diagrams/16-dynamic-tilingkey-aclnn.svg)
+![单算子 API 调用流程](/media/official/single_operator_api_invocation_flow.png)
 
 ## 四、四步官方排障与性能验真闭环
 
