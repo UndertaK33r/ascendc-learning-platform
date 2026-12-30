@@ -1,0 +1,41 @@
+[
+  {
+    "id": "q1",
+    "type": "choice",
+    "prompt": "在 __mix__(1, 2) 融合核中，如果一个 AIC 核对应 2 个 AIV 核，AIV 侧应如何计算所属 AIC 块编号以及自己在块内的半块编号？",
+    "options": [
+      "A. GetBlockIdx() * 2 与 GetBlockIdx() % 2",
+      "B. GetBlockIdx() / 2 与 GetBlockIdx() % 2",
+      "C. GetBlockIdx() % 2 与 GetBlockIdx() / 2",
+      "D. 两者均直接使用 GetBlockIdx()"
+    ],
+    "answer": "B",
+    "explain": "AIV 编号是 AIC 的 2 倍，因此整除 2 对应所属 AIC 核，取模 2 区分上半块与下半块。"
+  },
+  {
+    "id": "q2",
+    "type": "choice",
+    "prompt": "AIC 使用 Fixpipe 将 L0C 累加结果写出到 GM 后，应调用哪一组跨核同步接口通知同组 2 个 AIV 核开始读取？",
+    "options": [
+      "A. SetFlag<HardEvent::M_FIX> 与 WaitFlag<HardEvent::M_FIX>",
+      "B. CrossCoreSetFlag<0x2, PIPE_FIX>(0) 与 CrossCoreWaitFlag<0x2>(0)",
+      "C. PipeBarrier<PIPE_V>()",
+      "D. aclrtSynchronizeStream()"
+    ],
+    "answer": "B",
+    "explain": "M_FIX 仅负责 AIC 核内 M 到 FIX 的同步；AIC→AIV 跨核通知必须使用 CrossCoreSetFlag / CrossCoreWaitFlag。"
+  },
+  {
+    "id": "q3",
+    "type": "choice",
+    "prompt": "在基础 API 编写的纯静态 CV 融合核中，L0C 结果写回 GM 并同时完成 NZ→ND 格式转换由哪条硬件指令/接口完成？",
+    "options": [
+      "A. LoadData",
+      "B. DataCopy",
+      "C. Fixpipe",
+      "D. ReduceSum"
+    ],
+    "answer": "C",
+    "explain": "Fixpipe 专责从 L0C 搬出累加结果到 GM 或 L1，并支持随路 NZ→ND 格式转换与量化/激活融合。"
+  }
+]

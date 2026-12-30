@@ -1,0 +1,8 @@
+{
+  "id": "72-ascendc-pytorch-aclgraph",
+  "title": "02｜PyTorch 算子接入与 Aclgraph 入图执行",
+  "order": 72,
+  "category": "Ascend C 进阶与工程",
+  "tags": ["PyTorch", "pybind11", "torch.library", "Aclgraph", "NPUGraph"],
+  "summary": "掌握将 .asc Kernel 封装接入 PyTorch 的 pybind11 与 torch.library 两条官方路线，以及 Aclgraph 捕获-实例化-重放机制与静态地址约束。"
+}

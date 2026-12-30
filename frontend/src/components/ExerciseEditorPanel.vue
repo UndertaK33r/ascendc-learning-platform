@@ -54,7 +54,7 @@ const selection = ref<CodeSelection | undefined>(undefined)
 
 const isAscend = computed(() => {
   const lang = (props.exercise.language || '').toLowerCase()
-  return lang === 'ascendc' || lang === 'cpp' || props.activeFile.endsWith('.cpp') || props.activeFile.endsWith('.h')
+  return lang === 'ascendc' || lang === 'cpp' || props.activeFile.endsWith('.cpp') || props.activeFile.endsWith('.h') || props.activeFile.endsWith('.asc')
 })
 
 const fileList = computed(() => Object.keys(props.files))

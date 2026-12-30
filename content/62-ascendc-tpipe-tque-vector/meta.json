@@ -1,0 +1,8 @@
+{
+  "id": "62-ascendc-tpipe-tque-vector",
+  "title": "02｜TPipe/TQue 矢量编程范式与双缓冲流水",
+  "order": 62,
+  "category": "Ascend C 算子实战",
+  "tags": ["Ascend C", "TPipe", "TQue", "Double Buffer", "Sigmoid"],
+  "summary": "深入理解 CopyIn/Compute/CopyOut 三级流水线、TQue 双缓冲槽位重叠原理与结构体 TilingData 按值传递，完成多核双缓冲 Sigmoid 算子。"
+}

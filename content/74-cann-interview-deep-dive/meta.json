@@ -1,0 +1,8 @@
+{
+  "id": "74-cann-interview-deep-dive",
+  "title": "04｜CANN 算子岗求职面试深挖与白板推导",
+  "order": 74,
+  "category": "Ascend C 进阶与工程",
+  "tags": ["面试", "白板推导", "Tiling", "微架构", "Aclgraph"],
+  "summary": "串联达芬奇架构、静态同步、真 __mix__(1,2) CV 融合、UnitFlag/Bank 冲突/L2 Cache 与 Aclgraph 等高频深挖追问，并附白板 Tiling 求解练习。"
+}

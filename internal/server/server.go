@@ -351,8 +351,15 @@ func (s *Server) handleLesson(w http.ResponseWriter, r *http.Request) {
 		if len(p.Code) > 0 {
 			saved := p.Code
 			if raw != nil && raw.Exercise != nil && strings.EqualFold(raw.Exercise.Language, "ascendc") {
+				allowed := make(map[string]bool, len(raw.Exercise.Editable))
+				for _, fn := range raw.Exercise.Editable {
+					allowed[fn] = true
+				}
 				filtered := make(map[string]string, len(p.Code))
 				for fn, src := range p.Code {
+					if len(allowed) > 0 && !allowed[fn] {
+						continue
+					}
 					if strings.Contains(src, "ascendc_sim.h") || strings.Contains(src, "AscendSim::") {
 						continue
 					}

@@ -272,7 +272,7 @@ onMounted(fetchTemplates)
             <div class="ed-pane" style="border: 1px solid var(--dou-color-border); border-radius: var(--dou-radius-container); overflow: hidden;">
               <div class="ed-head">
                 <div style="display: flex; align-items: center; gap: 8px;">
-                  <DouTag size="sm" variant="outline" class="mono">kernel.cpp</DouTag>
+                  <DouTag size="sm" variant="outline" class="mono">kernel.asc</DouTag>
                   <DouSegmentedControl
                     v-model="editorView"
                     size="sm"

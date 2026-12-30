@@ -33,6 +33,36 @@
       ]
     },
     {
+      "id": "cann_00c_static_tensor",
+      "filename": "cann_00c_static_tensor.asc",
+      "mode": "cann_sim",
+      "title": "官方教程 00c · 静态 Tensor 与显式同步（.asc）",
+      "level": "官方进阶",
+      "category": "CANN 8.5.0 真机语法",
+      "tags": [".asc", "LocalMemAllocator", "SetFlag", "WaitFlag", "PipeBarrier"],
+      "description": "照搬 cann-learning-hub 官方 02.04 静态 Tensor 写法：用 LocalMemAllocator<Hardware::UB> 自主线性分配，并显式管理正向与反向硬件同步。",
+      "highlights": [
+        "无 TQue 队列开销，InitSocState() 与退出前 PipeBarrier<PIPE_ALL>() 闭环",
+        "显式 HardEvent::MTE2_V / V_MTE3 正向同步与 V_MTE2 / MTE3_V 反向同步",
+        "Ascend910B1 camodel 下 8 核 16384 元素逐位校验通过"
+      ]
+    },
+    {
+      "id": "cann_00d_cv_mix_basic",
+      "filename": "cann_00d_cv_mix_basic.asc",
+      "mode": "cann_sim",
+      "title": "官方教程 00d · 真 __mix__(1,2) CV 融合（基础 API）",
+      "level": "官方融合",
+      "category": "CANN 8.5.0 真机语法",
+      "tags": [".asc", "__mix__", "Mmad", "Fixpipe", "CrossCoreSetFlag"],
+      "description": "照搬 cann-learning-hub 官方 04.03 基础 API CV 融合写法：AIC 手写 ND→NZ、LoadData、Mmad、Fixpipe，AIV 按 1:2 配比接力完成 Bias+LeakyReLU。",
+      "highlights": [
+        "完整展示分离架构下 1 个 AIC 配合 2 个 AIV 的真实跨核同步流水",
+        "AIC 与 AIV 全程使用 LocalMemAllocator 静态分配 L1/L0A/L0B/L0C/UB",
+        "65536 元素含正数、负数与零值在 camodel 下全量精确通过"
+      ]
+    },
+    {
       "id": "cann_01_add_custom",
       "filename": "cann_01_add_custom.cpp",
       "mode": "cann_sim",

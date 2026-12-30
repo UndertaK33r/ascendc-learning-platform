@@ -1,0 +1,8 @@
+{
+  "id": "67-ascendc-cv-mix-fusion",
+  "title": "07｜真 CV 混合核融合（__mix__）：高阶 API 与基础 API 双路径",
+  "order": 67,
+  "category": "Ascend C 算子实战",
+  "tags": ["Ascend C", "__mix__", "Mmad", "Fixpipe", "CrossCoreSetFlag"],
+  "summary": "深入分离架构下 1 AIC : 2 AIV 真实融合核函数：完整拆解基础 API 路径的 ND→NZ、LoadData、Mmad、Fixpipe 与跨核同步接力，补全 Matmul+Bias+LeakyReLU。"
+}

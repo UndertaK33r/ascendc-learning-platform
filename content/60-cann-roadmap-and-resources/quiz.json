@@ -2,47 +2,79 @@
   {
     "id": "q1",
     "type": "choice",
-    "prompt": "作为 2028 届硕士准备投递华为计算产品线 CANN 算子岗及 AI 芯片算子岗，以下哪种备战策略最符合校招真实筛选标准？",
+    "prompt": "在不考虑访存延迟的简化模型下，对 16×16 矩阵乘，CPU 标量循环、Vector 单元与 Cube 单元的理论计算周期分别约为多少？",
     "options": [
-      "把社招 JD 里的 5 年全栈要求全部背熟，同时按互联网后端路线重点刷 MySQL、Redis 和微服务",
-      "用 AI 生成复杂算子代码直接放进简历，面试时重点强调参赛拿了三等奖",
-      "夯实 C/C++ 与算法机考底座，吃透达芬奇架构与 Tiling/同步/精度账本，并沉淀 1–2 个带基线、msprof 瓶颈归因与精度对拍的可复现项目",
-      "只学习旧版 TBE 算子开发教程，跳过 Ascend C、CATLASS 和开源算子仓源码"
+      "A. 8192、256、1",
+      "B. 4096、512、16",
+      "C. 256、16、1",
+      "D. 8192、64、16"
     ],
-    "answer": "C",
-    "explain": "计算产品线与芯片厂算子岗是离硬件最近的软件开发：机考和 C++ 是硬门槛，硬件感知（存储/流水/对齐/Roofline）与可复现调优闭环是核心区分度。靠 AI 生成但讲不清原理在二连追问下必崩，旧版 TBE 也已全面让位于 Ascend C + CANN 8.x/9.x 开源体系。"
+    "answer": "A",
+    "explain": "标量循环每次只做一次乘或加，共 16×16×16×2 = 8192 周期；Vector 一次完成一行与一列乘加，约 16×16 = 256 周期；Cube 单周期完成 16×16 矩阵块乘加，理论为 1 周期。"
   },
   {
     "id": "q2",
     "type": "choice",
-    "prompt": "按“新手 → 进阶 → 专家”精读 CANN 开源代码仓，以下哪条顺序与仓库定位对应最合理？",
+    "prompt": "AI Core 中的 Scalar、Vector、Cube 三类计算单元，其中主要负责地址计算、循环分支与发射异步指令的是哪一个？",
     "options": [
-      "先读 cann/catlass 白盒模板库 → 再读 vllm-ascend → 最后读 Ascend/samples 的 AddCustom",
-      "先跑通 Ascend/samples 与 cann/cann-samples 基础样例 → 再读 cann/ops-math 与 cann/ops-nn 标准工程 → 再精读 cann/ops-transformer 融合算子与 cann/catlass 矩阵模板库",
-      "只需要读 Ascend/pytorch 的 Python API，不需要看任何 op_host 与 op_kernel C++ 源码",
-      "只读 cann/runtime 与 cann/hccl 通信库即可掌握单算子 Tiling 与 UB 流水开发"
+      "A. Vector",
+      "B. Cube",
+      "C. Scalar",
+      "D. DMA"
     ],
-    "answer": "B",
-    "explain": "正确的源码精读应由浅入深：samples 负责跑通 Host/Kernel/孪生调试最小闭环；ops-math/ops-nn 展示生产级分核、对齐与 golden 测试范式；ops-transformer（GroupedMatmul/FlashAttention）和 catlass（分层矩阵模板）用于进阶冲刺高阶融合算子与模板抽象。"
+    "answer": "C",
+    "explain": "Scalar 单元承担标量运算、控制流以及向 Vector、Cube、DMA 等异步执行单元下发指令的任务。"
   },
   {
     "id": "q3",
     "type": "choice",
-    "prompt": "如果手头暂时没有本地物理 Ascend 910B 服务器，或云端免费 NPU 额度紧张，最专业且高效的 Ascend C 开发与调优推进方式是什么？",
+    "prompt": "根据 Ascend C 抽象硬件架构的数据处理原则，AI Core 的计算单元只能直接读写哪一类存储中的张量？",
     "options": [
-      "彻底暂停动手写代码，等入职公司分配物理卡后再开始练",
-      "只在纸上背诵 Ascend C API 名称，不做任何编译、对拍与流水验证",
-      "直接把未经过边界测试的代码提交到在线评测环境反复试错，靠运气碰正确性",
-      "日常结合华为开发者空间 / OpenI 启智社区获取免费 NPU 算力；无卡时用 CPU 孪生调试 + msSanitizer 查越界与同步死锁，并用 msprof op simulator 跑指令级仿真看流水气泡，把真机机时留给最终实测闭环"
+      "A. Host Memory",
+      "B. Global Memory",
+      "C. Local Memory",
+      "D. 磁盘缓存"
     ],
-    "answer": "D",
-    "explain": "90% 的逻辑、越界、对齐、同步竞争与指令流水气泡问题，都可以在无物理 NPU 环境下通过 CPU 孪生调试、msSanitizer（memcheck/racecheck/synccheck）以及 msprof op simulator（导出 trace.json）提前暴露；再配合开发者空间、OpenI、CANN 训练营等免费真机渠道完成最终 E3/E4 性能实测。"
+    "answer": "C",
+    "explain": "计算单元只能直接对片上 Local Memory 中的 LocalTensor 运算，Global Memory 上的数据必须先经由 DMA 搬运到片上。"
   },
   {
     "id": "q4",
-    "type": "text",
-    "prompt": "结合你已有的“华为终端编解码性能优化实习”和“CANN 挑战赛赛区三等奖（GroupedMatmulPerTokenQuant）”，写出你打算放进简历的 2 条核心成果要点（要求包含：基线/问题 → 优化手段 → 可验证指标或精度口径），并列出未来 4 周你最优先补齐的 2 项短板。",
-    "answer": "高质量自检标准：\n1) 编解码实习要点：没有泛泛写“熟悉 C++ 优化”，而是点出具体瓶颈（如 Cache Miss / 访存不连续）、硬件感知手段（SIMD/对齐/分块）与可量化收益（耗时下降或吞吐提升百分比 + 精度/bit 一致性），并自然衔接异构计算底层能力。\n2) CANN 竞赛要点：不仅写“三等奖”，而是讲清 MoE A8W8 分组矩阵乘的具体工程抓手（如 TaskCursor 负载均衡、L1/L0/UB 账本、AIC-AIV 双缓冲同步、HalfC 在 FP16/BF16 的精度取舍、golden 边界对拍或 msprof 归因），且绝不编造未实测的数据。\n3) 前 4 周短板动作：具体可执行（例如“完成 50–56 决赛代码解剖全套练习并能合书推导同步与内存账本”“独立手写 1 个带尾块对齐和 msprof simulator 分析的 Vector/Matmul 算子”）。",
-    "explain": "好简历不是罗列奖项与名词，而是按 E0–E5 证据标准呈现“问题定位 → 工程改造 → 可证伪收益”。写下这 2 条要点和前 4 周行动项，就能立即把泛泛的求职焦虑转化为每天可检查的交付清单。"
+    "type": "choice",
+    "prompt": "在 Ascend 910B1 硬件上，Unified Buffer 与 L0C Buffer 的单核容量上限分别是多少？",
+    "options": [
+      "A. 128 KiB 与 256 KiB",
+      "B. 192 KiB 与 128 KiB",
+      "C. 256 KiB 与 128 KiB",
+      "D. 192 KiB 与 256 KiB"
+    ],
+    "answer": "B",
+    "explain": "Ascend 910B1 真实容量为 UB = 192 KiB、L1 = 512 KiB、L0A/L0B 各 64 KiB、L0C = 128 KiB。"
+  },
+  {
+    "id": "q5",
+    "type": "choice",
+    "prompt": "DMA 搬运单元在 Ascend C 抽象架构中的数据搬移范围包括哪些？",
+    "options": [
+      "A. 仅 Host 与 Device 之间",
+      "B. 仅 Global Memory 内部复制",
+      "C. Global Memory 与 Local Memory 之间，以及 Local Memory 各层级之间",
+      "D. 仅 UB 与 CPU 寄存器之间"
+    ],
+    "answer": "C",
+    "explain": "DMA 负责 GM 与片上 Local Memory 之间的交互，也负责 L1 与 L0A/L0B 等片上存储层级之间的数据搬运。"
+  },
+  {
+    "id": "q6",
+    "type": "choice",
+    "prompt": "阅读 Ascend C 算子核函数时，需要同时理清的“三大关键流”是哪三类？",
+    "options": [
+      "A. 控制流、异常流、日志流",
+      "B. 异步指令流、同步信号流、计算数据流",
+      "C. 主机流、网络流、存储流",
+      "D. 编译流、链接流、加载流"
+    ],
+    "answer": "B",
+    "explain": "Scalar 发射异步指令流，Event 与 Barrier 维护同步信号流，Tensor 在 GM 与片上缓冲之间沿着计算数据流搬移和计算。"
   }
 ]

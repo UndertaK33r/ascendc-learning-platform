@@ -1,0 +1,8 @@
+{
+  "id": "64-ascendc-generalized-tiling",
+  "title": "04｜泛化 Tiling 设计、大小核均衡与 DataCopyPad",
+  "order": 64,
+  "category": "Ascend C 算子实战",
+  "tags": ["Ascend C", "Tiling", "大小核", "DataCopyPad", "尾块对齐"],
+  "summary": "掌握核间与核内均分/非均分四象限 Tiling 推导，结合 (1,660) 具体算例完成大小核拆分，并用 DataCopyPad 安全处理非 32B 对齐尾块。"
+}

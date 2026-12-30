@@ -1,0 +1,41 @@
+[
+  {
+    "id": "q1",
+    "type": "choice",
+    "prompt": "为什么在验证算子正确性之前，建议先用 0xA5 或 0xFF 填充输出显存而不是清零？",
+    "options": [
+      "A. 清零会导致 aclrtMemcpy 失败",
+      "B. 可以避免把算子漏写输出行或尾块误判为正确的零值",
+      "C. 0xA5 能加速 Vector 计算",
+      "D. 只有 0xA5 满足 32B 对齐"
+    ],
+    "answer": "B",
+    "explain": "当测试参考值恰好包含 0 时，预填 0 会掩盖漏写错误；脏内存值与哨兵能立刻暴露漏写和越界踩写。"
+  },
+  {
+    "id": "q2",
+    "type": "choice",
+    "prompt": "在 AscendC::DumpTensor(local, desc, size) 接口中，第二个参数 desc 的作用是什么？",
+    "options": [
+      "A. 指定数据类型字节数",
+      "B. 传入 uint32_t 编号，用于区分多个打印调用点",
+      "C. 指定核数 blockDim",
+      "D. 指定输出文件路径"
+    ],
+    "answer": "B",
+    "explain": "desc 是用户自定义的 uint32_t 标识（如行号），方便在日志中定位是哪一处 DumpTensor 的输出。"
+  },
+  {
+    "id": "q3",
+    "type": "choice",
+    "prompt": "如果半整数 2.5 与 3.5 在反量化转 FP16 后分别得到 2.0 与 3.0，最可能的原因是什么？",
+    "options": [
+      "A. 误用了 RoundMode::CAST_TRUNC（截断）而非 RoundMode::CAST_RINT（就近偶数舍入）",
+      "B. L0C 容量不足",
+      "C. 缺少 CrossCoreSetFlag",
+      "D. GM 地址未按 512B 对齐"
+    ],
+    "answer": "A",
+    "explain": "CAST_TRUNC 会直接向零截断，使 3.5 变成 3.0；正确做法是使用 CAST_RINT 让 2.5→2.0、3.5→4.0。"
+  }
+]

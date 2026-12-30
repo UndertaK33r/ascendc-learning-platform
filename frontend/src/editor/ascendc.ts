@@ -24,6 +24,7 @@ const TYPES = new Set([
   'LocalTensor', 'GlobalTensor', 'TBuf', 'TQue', 'TPipe', 'TPosition', 'QuePosition',
   'HardEvent', 'RoundMode', 'SyncEvent', 'DataCopyParams', 'DataCopyPadParams',
   'DataCopyExtParams', 'DataCopyPadExtParams', 'MmadParams', 'FixpipeParamsV220',
+  'LocalMemAllocator', 'Hardware', 'ShapeInfo', 'CacheMode', 'TCubeTiling', 'MatmulImpl',
   'AscendC', 'matmul', 'std', 'vector', 'array', 'string',
 ])
 

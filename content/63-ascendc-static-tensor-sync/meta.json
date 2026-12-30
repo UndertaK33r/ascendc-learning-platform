@@ -1,0 +1,8 @@
+{
+  "id": "63-ascendc-static-tensor-sync",
+  "title": "03｜静态 Tensor 自主内存分配与显式同步",
+  "order": 63,
+  "category": "Ascend C 算子实战",
+  "tags": ["Ascend C", "LocalMemAllocator", "SetFlag", "WaitFlag", "PipeBarrier"],
+  "summary": "脱离 TQue 黑盒调度，使用 LocalMemAllocator 自主线性规划 UB，并显式管理正向与反向 HardEvent 同步，彻底理解核内数据竞争与防覆写机制。"
+}

@@ -1,0 +1,8 @@
+{
+  "id": "69-ascendc-debug-troubleshooting",
+  "title": "09｜算子调试、plog 排障与精度验证实战",
+  "order": 69,
+  "category": "Ascend C 算子实战",
+  "tags": ["Ascend C", "DumpTensor", "printf", "plog", "0xA5", "排障"],
+  "summary": "掌握 NPU 域 DumpTensor/printf 调试接口、plog 日志定位、32B 对齐与精度异常典型排查链路，并在真实 .asc 故障算子中亲手修复 3 处隐藏缺陷。"
+}

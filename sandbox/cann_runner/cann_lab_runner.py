@@ -360,6 +360,10 @@ def filter_msprof_output(raw: str) -> tuple[list[str], dict[str, str]]:
         "[INFO] Chip 0",
         "[INFO] chip 0 die 0",
         ">> Start ModelParsim",
+        "[INFO] Config file",
+        "[FuncCache]:",
+        "[TmSim]:",
+        "idx_lsb:",
     )
     noise_substrings = (
         "Can't find valid libdcmi.so",

@@ -1,0 +1,8 @@
+{
+  "id": "65-ascendc-reduce-quant-norm",
+  "title": "05｜归约、类型转换与量化归一化：ReduceSum / RMSNorm / 银行家舍入",
+  "order": 65,
+  "category": "Ascend C 算子实战",
+  "tags": ["Ascend C", "TBuf", "ReduceSum", "Cast", "CAST_RINT", "RMSNorm"],
+  "summary": "掌握 TBuf 临时缓冲原地复用、FP16/FP32 精度转换、ReduceSum 归约、V_S/S_V 标量同步以及就近偶数舍入 CAST_RINT，完成多核 RMSNorm 算子。"
+}

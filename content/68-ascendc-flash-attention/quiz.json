@@ -1,0 +1,28 @@
+[
+  {
+    "id": "q1",
+    "type": "choice",
+    "prompt": "Online Softmax 每处理完一个新分块发现最大值从 m_old 更新为 m_new（m_new > m_old）时，历史分母 l_old 应当乘以哪个修正因子？",
+    "options": [
+      "A. exp(m_new - m_old)",
+      "B. exp(m_old - m_new)",
+      "C. m_old / m_new",
+      "D. 1.0"
+    ],
+    "answer": "B",
+    "explain": "由于 m_old - m_new <= 0，缩放因子 alpha = exp(m_old - m_new) 恒落在 (0, 1]，将旧分母重标定到新的最大值基准上而不溢出。"
+  },
+  {
+    "id": "q2",
+    "type": "choice",
+    "prompt": "采用分块 Online Softmax 后，当单行序列长度 S 从 1024 增长到 16384 而块长 Bc 固定为 64 时，UB 缓冲需求如何变化？",
+    "options": [
+      "A. 随 S 线性增长 16 倍",
+      "B. 随 S 平方增长 256 倍",
+      "C. 保持常数级别，仅取决于块长 Bc",
+      "D. 必须把整行放进 L1"
+    ],
+    "answer": "C",
+    "explain": "片上只需驻留当前 Bc 分块与标量状态 (m, l)，因此 UB 占用与整行长度 S 无关。"
+  }
+]

@@ -1,0 +1,80 @@
+[
+  {
+    "id": "q1",
+    "type": "choice",
+    "prompt": "使用 torch.library 将自定义 Ascend C 算子注册到昇腾 NPU 上时，TORCH_LIBRARY_IMPL 应使用哪个 PyTorch 分发键？",
+    "options": [
+      "A. CUDA",
+      "B. PrivateUse1",
+      "C. Ascend",
+      "D. XLA"
+    ],
+    "answer": "B",
+    "explain": "torch_npu 基于 PyTorch 的 PrivateUse1 扩展后端机制接入，NPU 算子实现注册在 PrivateUse1 分发键下。"
+  },
+  {
+    "id": "q2",
+    "type": "choice",
+    "prompt": "相较于 pybind11 直接绑定，采用 torch.library 注册自定义 Ascend C 算子的最主要优势是什么？",
+    "options": [
+      "A. 无需编写任何 C++ 代码",
+      "B. 可以接入 PyTorch Dispatcher、Meta 推导及 torch.compile 图模式",
+      "C. 自动把 FP32 算子转为 INT8",
+      "D. 跳过 bisheng 编译步骤"
+    ],
+    "answer": "B",
+    "explain": "torch.library 注册使算子进入 PyTorch 官方分发体系，兼容 torch.compile、NPUGraph 等生态能力。"
+  },
+  {
+    "id": "q3",
+    "type": "choice",
+    "prompt": "Aclgraph 本质上记录的是哪一类信息？",
+    "options": [
+      "A. 算子的 PyTorch 反向梯度公式",
+      "B. Runtime 层面上指定 Stream 的 Device 任务序列、依赖、参数与关键内存地址",
+      "C. 模型的权重参数文件",
+      "D. 编译期 C++ 抽象语法树"
+    ],
+    "answer": "B",
+    "explain": "Aclgraph 是 Runtime 级执行流图，而非网络结构图或 FX Graph。"
+  },
+  {
+    "id": "q4",
+    "type": "choice",
+    "prompt": "Aclgraph 可执行对象的完整生命周期依次包含哪三个阶段？",
+    "options": [
+      "A. 编译、链接、运行",
+      "B. 捕获、实例化、重放",
+      "C. 分配、搬运、释放",
+      "D. 预热、采样、剖析"
+    ],
+    "answer": "B",
+    "explain": "Aclgraph 依次经历 Capture（捕获）→ Instantiate（实例化）→ Replay（重放）三个阶段。"
+  },
+  {
+    "id": "q5",
+    "type": "choice",
+    "prompt": "使用显式 NPUGraph 重放时，为什么必须通过 copy_() 把新输入写入原来的静态输入张量？",
+    "options": [
+      "A. 为了触发 CPU 垃圾回收",
+      "B. 重放复用捕获时固化的内存地址，替换新指针会导致 Kernel 仍读写旧地址",
+      "C. copy_() 会自动重新编译 Kernel",
+      "D. 只有 copy_() 支持 float16"
+    ],
+    "answer": "B",
+    "explain": "NPUGraph 固化了捕获时的张量地址，重放时若直接传入新分配张量会造成地址错配。"
+  },
+  {
+    "id": "q6",
+    "type": "choice",
+    "prompt": "下列哪种场景最容易从 Aclgraph 捕获与重放中获得明显的端到端时延收益？",
+    "options": [
+      "A. 形状每次变化且只执行一次的大模型预填充",
+      "B. 固定 shape、包含大量连续短算子且高频重复执行的低时延计算",
+      "C. 单个耗时数秒的超大矩阵乘",
+      "D. 纯 CPU 数据预处理脚本"
+    ],
+    "answer": "B",
+    "explain": "Aclgraph 消除的是 Host 侧逐算子下发开销，重放次数越多、短算子占比越高，收益越显著。"
+  }
+]

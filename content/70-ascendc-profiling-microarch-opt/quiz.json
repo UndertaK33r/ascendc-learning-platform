@@ -1,0 +1,41 @@
+[
+  {
+    "id": "q1",
+    "type": "choice",
+    "prompt": "对于只读一次、几乎没有时间复用的流式激活输入，在 Ascend C 中可尝试哪项 L2 Cache 优化手段？",
+    "options": [
+      "A. 调用 SetL2CacheHint(CacheMode::CACHE_MODE_DISABLE) 避免污染复用数据",
+      "B. 缩小 numBlocks 为 1",
+      "C. 将所有输入改为 float64",
+      "D. 去掉所有 PipeBarrier"
+    ],
+    "answer": "A",
+    "explain": "对流式一次性读取设置 L2 bypass 可以防止冲刷真正需要高频复用的权重或其他热数据。"
+  },
+  {
+    "id": "q2",
+    "type": "choice",
+    "prompt": "多个 AI Core 同时集中读取完全相同的 GM 地址段容易触发什么瓶颈，常用规避策略是什么？",
+    "options": [
+      "A. UB Bank 冲突；改用 DataCopyPad",
+      "B. 多核同地址访存争用；按核编号错开访问起点或轮转分片顺序",
+      "C. Cube 溢出；将 baseM 扩大一倍",
+      "D. 核函数未加 __global__"
+    ],
+    "answer": "B",
+    "explain": "通过按 blockIdx 错开或轮转读取顺序，可以在不改变总工作量的前提下分散同一时刻的 GM/L2 访存热点。"
+  },
+  {
+    "id": "q3",
+    "type": "choice",
+    "prompt": "在矩阵乘优化中，开启 enUnitFlag = true 主要改善哪两段硬件流水之间的重叠效率？",
+    "options": [
+      "A. MTE2 与 MTE3",
+      "B. Cube (M) 计算与 Fixpipe 搬出",
+      "C. Scalar 与 Host 通信",
+      "D. L2 与磁盘交换"
+    ],
+    "answer": "B",
+    "explain": "UnitFlag 允许 Cube 与 Fixpipe 在细粒度子块上紧致衔接，减少二者之间整块等待的同步气泡。"
+  }
+]

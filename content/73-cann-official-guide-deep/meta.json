@@ -1,0 +1,8 @@
+{
+  "id": "73-cann-official-guide-deep",
+  "title": "03｜CANN 官方开发指南精读：SIMD/SIMT、API 分级与工具链全景",
+  "order": 73,
+  "category": "Ascend C 进阶与工程",
+  "tags": ["CANN 官方指南", "SIMD", "SIMT", "API 分级", "工具链"],
+  "summary": "梳理 CANN 社区版官方开发指南主干：SIMD 到 SIMT 混合编程演进、四层 API 选型原则、核型声明与全工具链排障闭环。"
+}

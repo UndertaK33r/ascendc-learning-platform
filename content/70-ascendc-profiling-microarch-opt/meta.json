@@ -1,0 +1,8 @@
+{
+  "id": "70-ascendc-profiling-microarch-opt",
+  "title": "10｜msprof 剖析与达芬奇微架构调优：UnitFlag、Bank 冲突与 L2 Cache",
+  "order": 70,
+  "category": "Ascend C 算子实战",
+  "tags": ["msprof", "Roofline", "UnitFlag", "UB Bank", "L2 Cache"],
+  "summary": "结合 msprof 上板与仿真剖析流程、Roofline 算术强度账本与达芬奇五大微架构优化方向，建立可复现的瓶颈定位与调优闭环。"
+}

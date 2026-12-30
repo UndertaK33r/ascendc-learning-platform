@@ -1,0 +1,8 @@
+{
+  "id": "71-ascendc-engineering-tilingkey-ut",
+  "title": "01｜工程化算子交付：TilingKey 模板、Workspace 与 ops-math UT/ST",
+  "order": 71,
+  "category": "Ascend C 进阶与工程",
+  "tags": ["TilingKey", "Workspace", "ops-math", "UT/ST", "aclnn"],
+  "summary": "从单文件 .asc 直调迈向工程化算子交付：掌握 op_host/op_kernel 结构、TilingKey 位编码分发、512B 对齐 Workspace 契约与开源仓 UT/ST 规范。"
+}

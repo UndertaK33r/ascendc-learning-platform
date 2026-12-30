@@ -1,14 +1,8 @@
 {
   "id": "61-ascendc-first-vector-op",
-  "title": "01｜最小可运行算子骨架：单核 AddCustom、GM/UB 与 TQue 三级流水",
+  "title": "01｜核函数、SPMD 与 Hello World（.asc 直调入门）",
   "order": 61,
   "category": "Ascend C 算子实战",
-  "tags": [
-    "Ascend C",
-    "Vector",
-    "TQue",
-    "流水线",
-    "新手入门"
-  ],
-  "summary": "零基础写下第一个可编译运行的 Ascend C 多核向量加法算子：吃透 GM/UB 两级存储、GlobalTensor/LocalTensor、TPipe/TQue 与 32B 对齐规则。"
+  "tags": ["Ascend C", ".asc", "SPMD", "<<<>>>", "Vector"],
+  "summary": "掌握单文件 .asc 官方直调写法：核函数修饰符、__gm__ 入参规则、SPMD 多核并行与 AscendCL 资源生命周期，并编写首个多核向量乘加算子。"
 }

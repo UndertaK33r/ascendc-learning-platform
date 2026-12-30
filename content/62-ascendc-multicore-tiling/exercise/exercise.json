@@ -1,6 +1,0 @@
-{
-  "language": "ascendc",
-  "editable": ["kernel.cpp"],
-  "timeout_sec": 90,
-  "entry": "kernel.cpp"
-}

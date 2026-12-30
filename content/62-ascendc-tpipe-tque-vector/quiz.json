@@ -1,0 +1,41 @@
+[
+  {
+    "id": "q1",
+    "type": "choice",
+    "prompt": "在 TQue<TPosition::VECIN, 2> 中，如果消费端每次 DeQue 后忘记调用 FreeTensor，会出现什么后果？",
+    "options": [
+      "A. 仅多占用少量内存，程序正常结束",
+      "B. 队列槽位很快耗尽，后续生产端 AllocTensor 永久阻塞或触发同步死锁",
+      "C. 编译器自动补全 FreeTensor",
+      "D. 自动退化为单缓冲运行"
+    ],
+    "answer": "B",
+    "explain": "TQue 的槽位数量固定为 BUFFER_NUM，消费端必须通过 FreeTensor 归还槽位，否则流水线在耗尽槽位后会卡死。"
+  },
+  {
+    "id": "q2",
+    "type": "choice",
+    "prompt": "若输入为 FP32，共有 2 个输入双缓冲队列和 1 个输出双缓冲队列，单槽 tileLength=1024 元素，总 UB 占用是多少字节？",
+    "options": [
+      "A. 12 KiB",
+      "B. 16 KiB",
+      "C. 24 KiB",
+      "D. 48 KiB"
+    ],
+    "answer": "C",
+    "explain": "3 个队列 × 2 个双缓冲槽位 × 1024 元素 × 4 字节 = 24576 B = 24 KiB。"
+  },
+  {
+    "id": "q3",
+    "type": "choice",
+    "prompt": "在 Compute 阶段连续执行 Muls、Exp、Adds、Reciprocal 且原地复用同一 LocalTensor 时，插入 PipeBarrier<PIPE_V>() 的作用是什么？",
+    "options": [
+      "A. 通知 DMA 把结果写回 Global Memory",
+      "B. 保证同属 PIPE_V 的前一条矢量指令结果完全就绪后再执行下一条指令",
+      "C. 等待所有 AI Core 同步",
+      "D. 清空 L1 缓存"
+    ],
+    "answer": "B",
+    "explain": "PipeBarrier<PIPE_V>() 用于处理同一条矢量流水线内部连续读写同一块 UB 区域的写后读依赖。"
+  }
+]

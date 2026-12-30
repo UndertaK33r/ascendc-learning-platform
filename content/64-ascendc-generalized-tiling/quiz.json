@@ -1,0 +1,41 @@
+[
+  {
+    "id": "q1",
+    "type": "choice",
+    "prompt": "把 42 个 32B 数据块尽量均衡地分配给 4 个 AI Core，合理的分法是哪一种？",
+    "options": [
+      "A. 10, 10, 10, 12",
+      "B. 11, 11, 10, 10",
+      "C. 12, 12, 12, 6",
+      "D. 16, 16, 10, 0"
+    ],
+    "answer": "B",
+    "explain": "基础每核 42/4 = 10 块，余数 2 块分散到前 2 个大核各多 1 块，最大核负载从 12 降到 11，减少木桶拖尾。"
+  },
+  {
+    "id": "q2",
+    "type": "choice",
+    "prompt": "在 CANN 8.5.0 中，使用 DataCopyPad 把非 32B 对齐结果从 UB 写回 GM 时，需要几个参数以及 blockLen 的单位是什么？",
+    "options": [
+      "A. 4 个参数，元素个数",
+      "B. 3 个参数，字节数",
+      "C. 3 个参数，元素个数",
+      "D. 4 个参数，32B 块数"
+    ],
+    "answer": "B",
+    "explain": "UB→GM 方向的 DataCopyPad 只接收 (dstGm, srcLocal, copyParams) 三个参数，且 DataCopyExtParams::blockLen 单位为字节。"
+  },
+  {
+    "id": "q3",
+    "type": "choice",
+    "prompt": "处理非 32B 对齐尾块时，如果误用普通 DataCopy 向上补齐写回 GM，最可能触发什么问题？",
+    "options": [
+      "A. 仅计算精度微弱下降",
+      "B. 踩写紧邻输出末尾的合法内存数据（哨兵被破坏）",
+      "C. 自动退回 CPU 执行",
+      "D. 触发双缓冲切换"
+    ],
+    "answer": "B",
+    "explain": "普通 DataCopy 会按 32B 整数倍写出，多出来的填充字节会覆写输出缓冲区末尾之后的内存。"
+  }
+]

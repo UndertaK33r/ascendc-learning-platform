@@ -1,0 +1,8 @@
+{
+  "id": "68-ascendc-flash-attention",
+  "title": "08｜分块 Online Softmax：FlashAttention UB 驻留与因果掩码",
+  "order": 68,
+  "category": "Ascend C 算子实战",
+  "tags": ["Ascend C", "Online Softmax", "FlashAttention", "Causal Mask", "UB 驻留"],
+  "summary": "掌握 Online Softmax 分块递推公式、因果掩码处理与单行 UB 驻留账本，在单文件 .asc 中完成分块 Online Softmax 算子。"
+}

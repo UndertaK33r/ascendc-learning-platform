@@ -1,0 +1,41 @@
+[
+  {
+    "id": "q1",
+    "type": "choice",
+    "prompt": "把 FP32 反量化结果转换为 FP16 或 BF16 时，实现就近偶数舍入（例如 2.5→2、3.5→4）应选用哪一个 RoundMode？",
+    "options": [
+      "A. RoundMode::CAST_NONE",
+      "B. RoundMode::CAST_TRUNC",
+      "C. RoundMode::CAST_RINT",
+      "D. RoundMode::CAST_FLOOR"
+    ],
+    "answer": "C",
+    "explain": "CAST_RINT 表示 round-half-to-even（就近偶数舍入），可消除半整数截断导致的单向偏差。"
+  },
+  {
+    "id": "q2",
+    "type": "choice",
+    "prompt": "调用 AscendC::ReduceSum 得到平方和后，立即用 sumLocal.GetValue(0) 在 Scalar 单元读取结果前必须插入哪组同步？",
+    "options": [
+      "A. HardEvent::MTE2_V",
+      "B. HardEvent::V_S",
+      "C. HardEvent::V_MTE3",
+      "D. HardEvent::M_FIX"
+    ],
+    "answer": "B",
+    "explain": "ReduceSum 运行在 Vector 流水，GetValue 运行在 Scalar 流水，二者之间必须用 SetFlag/WaitFlag<HardEvent::V_S> 保证数据已落盘。"
+  },
+  {
+    "id": "q3",
+    "type": "choice",
+    "prompt": "TBuf<TPosition::VECCALC> 与 TQue 的最核心区别是什么？",
+    "options": [
+      "A. TBuf 位于 Global Memory 上",
+      "B. TBuf 仅提供片上临时空间，不带入队/出队同步语义",
+      "C. TBuf 只能存储 int8 类型",
+      "D. TBuf 容量不受 192 KiB 限制"
+    ],
+    "answer": "B",
+    "explain": "TBuf 用于核内纯计算临时缓冲，同流水内连续复用须由程序员用 PipeBarrier<PIPE_V>() 显式保序。"
+  }
+]

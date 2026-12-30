@@ -1,0 +1,28 @@
+[
+  {
+    "id": "q1",
+    "type": "choice",
+    "prompt": "在工程化 Ascend C 算子中，使用 TilingKey 的核心收益是什么？",
+    "options": [
+      "A. 替代 Global Memory",
+      "B. 把 dtype、对齐与尾块等分支前置到编译期特化，减少核内运行期判断开销与寄存器占用",
+      "C. 自动把单核代码改为多机分布式",
+      "D. 让普通 DataCopy 支持非 32B 写入"
+    ],
+    "answer": "B",
+    "explain": "TilingKey 将特征编码为整数并在编译期特化多条精简 kernel 分支，避免在热路径上反复做分支判断。"
+  },
+  {
+    "id": "q2",
+    "type": "choice",
+    "prompt": "按照 aclnn 两段式接口与 Workspace 契约，以下关于 Workspace 计算的描述哪项正确？",
+    "options": [
+      "A. 用户无需计入系统 workspace，也无需对齐",
+      "B. 系统区与各用户临时缓冲段均按指定对齐粒度（通常 512B）依次排布且不重叠",
+      "C. Workspace 分配在片上 UB 内部",
+      "D. 只有在 PyTorch Eager 下才需要 Workspace"
+    ],
+    "answer": "B",
+    "explain": "GetWorkspaceSize 返回的总大小须覆盖系统保留区与各独立对齐的用户缓冲段，并给出互不重叠的偏移。"
+  }
+]

@@ -1,0 +1,8 @@
+{
+  "id": "66-ascendc-cube-matmul",
+  "title": "06｜矩阵乘分形格式（NZ/ZZ/ZN）与高阶 Matmul API",
+  "order": 66,
+  "category": "Ascend C 算子实战",
+  "tags": ["Ascend C", "Cube", "FRACTAL_NZ", "MatmulImpl", "INT8"],
+  "summary": "理解 Cube 16×16 分形存储布局（FRACTAL_NZ/ZZ/ZN）与 910B1 真实容量红线（L0C=128 KiB），使用高阶 MatmulImpl 完成 INT8 矩阵乘。"
+}

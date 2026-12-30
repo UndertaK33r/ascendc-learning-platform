@@ -1,47 +1,35 @@
-# 00｜CANN 算子求职全景、全网精选资料库与 12 周成长路线
+# 00｜CANN 架构、昇腾 NPU 原理与学习路线
 
-> 完整调研报告、30 道 6 模块高频真题库与简历改造模板见 `research/2026-12-cann-job-and-resources.md`。本课浓缩求职靶点、可点击资料表与 12 周执行路线，帮你把精力全押在面试真问的硬通货上。
+本课程面向具备 C/C++ 基础、计划系统掌握 Ascend C 算子开发的读者。全套实践基于官方 `cann-learning-hub` 的单文件 `.asc` 直调写法组织，在本地 `Ascend910B1` 仿真镜像中通过 `bisheng` 编译并经由 `msprof op simulator` 采集真实指令周期。
 
-## 一、目标岗位版图与能力分层
+## 一、为什么需要异构计算架构
 
-转向 **CANN 算子开发 / 异构计算性能优化**，核心目标分为三阵营：**华为计算产品线 / 海思**（[华为校招官网](https://career.huawei.com)，第一志愿 `ICT 产品与解决方案 → 计算产品线`）、**互联网大模型算子/推理组**（[字节 AI 算力基础设施](https://jobs.bytedance.com/campus/position/7664443138685667637/detail)、[阿里云](https://careers.aliyun.com/off-campus/position-detail?positionId=100012603001&lang=zh)、[腾讯招聘](https://careers.tencent.com)）以及**国产 AI 芯片厂**（沐曦 MACA、壁仞、燧原、寒武纪 BANG-C）。
+通用 CPU 面向复杂分支与标量控制设计，单个周期通常只能完成少量标量乘加运算。以人工智能模型中最基础的 `16×16` 矩阵乘为例，若不考虑访存等待且每个周期仅执行一次乘或加指令，三层标量循环需要执行 `16×16×16×2 = 8192` 个理论周期。若改用面向一维数组并行的 Vector 矢量单元，在每次并行完成一行与一列乘加的简化模型下，理论周期可降至 `16×16 = 256`。而集成度更高的 Cube 矩阵计算单元专为分块矩阵乘加设计，在理想条件下单个周期即可完成整块 `16×16` 矩阵乘加运算。上述数字仅用于刻画标量、矢量与矩阵三类硬件单元在峰值并行度上的数量级差异，实际端到端耗时还受片上数据搬运与同步开销制约。
 
-| 档位 | 核心能力要求 | 校招自查红线 |
-|---|---|---|
-| **必备（过初筛与一面）** | 现代 C/C++、算法机考、体系结构（Cache/SIMD/Roofline）、达芬奇 AIC/AIV 分离与 Ascend C Tiling、经典算子原理（GEMM/Softmax/FlashAttention/A8W8） | 合书画出 910B 存储金字塔（L1 512 KiB / L0A&B 64 KiB / L0C 128 KiB / UB 192 KiB）与 7 条流水；机考稳定 Medium AC |
-| **加分（拿 SP/SSP）** | `msprof op` / `simulator` 性能归因、`msSanitizer` 除虫、精读官方开源算子库与 CATLASS、双生态对照（Ascend C + Triton/CUDA） | 拿出“基线 → 瓶颈指标 → 改动 → 精度/性能对比”的 E3/E4 可复现证据，并能复盘失败尝试 |
-| **避坑（高危踩坑）** | ❌ 只靠 AI 生成代码却讲不清同步/字节账本；❌ 按纯后端（Java/MySQL）思路备考；❌ 简历只写“获三等奖”无量化口径 | 写进简历的每条优化必须经得起 3 层技术追问 |
+CANN 即 Compute Architecture for Neural Networks，是连接上层人工智能框架与底层昇腾 NPU 硬件的异构计算软件栈。其设计目标是分层解耦：向上兼容 PyTorch 等训练与推理框架，提供统一图编译与算子调度接口；向下封装昇腾处理器的计算、搬运与集合通信原子能力，使开发者不必直接编写底层指令序列即可释放硬件算力。
 
-> **你的独特杠杆**：华为终端编解码性能优化实习沉淀的 **SIMD、访存对齐、Cache 局部性与 Profiler 闭环** 与 NPU 算子优化完全同源；叠加 **CANN 挑战赛赛区三等奖**（MoE A8W8 融合算子）真实战绩，内化透彻后极具竞争力。
+![CANN 算子开发完整工作流](/media/diagrams/02-cann-dev-workflow.svg)
 
-![昇腾 910B 达芬奇分离架构：1 AIC : 2 AIV、五级片上存储与 7 条异步流水线](/media/diagrams/01-davinci-910b-arch.svg)
+常规业务场景可直接调用 CANN 内置算子库，只有在以下几种情形下需要自行开发 Ascend C 算子：一是模型迁移或离线转换时遇到平台尚未支持的算子；二是业务后处理中存在可硬件加速的数学逻辑；三是性能调优定位出某个原生算子耗时过高，需要针对具体形状或数据排布重写更高效率的融合算子。
 
-## 二、全网精选资料分层表（新手 → 进阶 → 专家）
+## 二、AI Core 抽象硬件架构与三大关键流
 
-> 2025–2026 年 CANN 核心算子库已开源至 **GitCode `cann` 组织**，请以 **Ascend C + CANN 8.x/9.x** 体系为主，不再投入旧版 TBE。
+一枚昇腾处理器内部集成多个 AI Core。Ascend C 对不同型号硬件的底层差异进行了适度抽象，将 AI Core 归纳为计算单元、存储单元与搬运单元三类核心组件。计算单元包含标量单元 Scalar、矢量单元 Vector 与矩阵单元 Cube：Scalar 负责地址计算、循环分支控制以及向其他单元发射异步指令；Vector 负责逐元素、归约、类型转换等矢量运算；Cube 负责密集矩阵乘加运算。存储单元分为外部的 Global Memory 与片上的 Local Memory，二者分别对应 Ascend C 中的 `GlobalTensor` 与 `LocalTensor`。由于计算单元只能直接访问 Local Memory，算子必须先通过 DMA 搬运单元把输入数据从 Global Memory 读入片上，计算完成后再写回外部显存。
 
-| 阶段 | 类型 | 核实入口（点击直达） | 精读与实战用法 |
-|---|---|---|---|
-| **新手起步** | 官方文档 | [CANN 社区版最新 Ascend C 指南](https://www.hiascend.com/document/detail/zh/CANNCommunityEdition/latest/programug/Ascendcopdevg/docs/zh/guide) · [昇腾文档中心](https://www.hiascend.com/document) · [Ascend C 开发指南 (9.0)](https://www.hiascend.com/document/detail/zh/canncommercial/900/opdevg/Ascendcopdevg/atlas_ascendc_10_0001.html) · [CANN 9.1 总览](https://www.hiascend.com/document/detail/zh/canncommercial/910/overview/index.html) | 先啃编程模型、Tiling 与 CPU/NPU 孪生调试三章，其余当字典按需检索 |
-| **新手起步** | 样例与课程 | [Ascend/samples](https://gitee.com/ascend/samples) · [cann-samples](https://gitcode.com/cann/cann-samples) · [B 站「昇腾CANN」](https://space.bilibili.com/1190614918) · [昇腾学习中心](https://www.hiascend.com/developer/learning-center) | 1.5x 刷 CANN 训练营录播，跑通 `AddCustom` 与基础 `MatmulCustom` |
-| **免费算力** | NPU & 仿真 | [华为开发者空间](https://developer.huaweicloud.com/space) · [OpenI 启智](https://openi.pcl.ac.cn) · [CANN 训练营](https://www.hiascend.com/developer/cann-camp) · [ModelArts](https://www.huaweicloud.com/product/modelarts) · [赛事专区](https://www.hiascend.com/developer/contests) | 开发者空间 + OpenI 领 910B 免费算力；无卡时用 CPU 孪生 + `msSanitizer` + `msprof op simulator` 查逻辑和流水气泡 |
-| **进阶源码** | 生产级算子库 | [cann/ops-math](https://gitcode.com/cann/ops-math) · [cann/ops-nn](https://gitcode.com/cann/ops-nn) · [triton-ascend](https://github.com/Ascend/triton-ascend) · [Ascend/pytorch](https://gitee.com/ascend/pytorch) | 精读 `op_host`（Tiling/分核）+ `op_kernel`（流水/对齐）+ `test/golden.py` |
-| **专家深水** | 融合与模板 | [ops-transformer](https://gitcode.com/cann/ops-transformer) · [cann/catlass](https://gitcode.com/cann/catlass)（[文档](https://catlass.readthedocs.io)） · [vllm-ascend](https://github.com/vllm-project/vllm-ascend) · [cann-recipes-infer](https://gitcode.com/cann/cann-recipes-infer) | 对照精读 GroupedMatmul / FlashAttention，掌握 CATLASS 白盒矩阵模板 |
-| **调优与面经** | 工具与复盘 | [msprof-analyze](https://github.com/Ascend/msprof-analyze) · [mstt 精度工具](https://gitee.com/ascend/mstt) · [E0–E5 作品集标准](https://github.com/open-infra-ai/open-infra-ai/blob/master/docs/portfolio-graduation-and-interview-proof.md) · [华为海思面经](https://www.nowcoder.com/discuss/899808901892239360) | 学会读 `aic_mte2_ratio` / `trace.json`，按证据等级写简历 |
+![Ascend 910B 达芬奇架构与片上存储层级](/media/diagrams/01-davinci-910b-arch.svg)
 
-![CANN 社区版 Ascend C 算子端到端 6 步开发闭环](/media/diagrams/02-cann-dev-workflow.svg)
+在 Ascend 910B1 平台上，与后续课程直接相关的片上存储容量边界如下：Unified Buffer 即 UB 容量为 `192 KiB`，用于 Vector 计算与数据暂存；L1 Buffer 容量为 `512 KiB`，作为 Cube 侧前级缓冲；L0A 与 L0B 容量各为 `64 KiB`；L0C 累加缓冲容量为 `128 KiB`。同时，DMA 搬运指令要求起始地址与搬运字节数通常满足 `32B` 对齐。
 
-## 三、12 周路线与本平台课程联动
+阅读任何一段 Ascend C 代码时，都可以顺着异步指令流、同步信号流与计算数据流三条线索进行拆解。异步指令流由 Scalar 发起，将搬入、计算、搬出等命令非阻塞地送入各执行单元的指令队列，使不同单元得以并行工作。同步信号流负责维护异步执行单元之间的读写依赖，防止计算单元读取尚未搬运完的数据，也防止下一轮搬运覆写尚未被消费的片上缓冲。计算数据流则记录张量在 Global Memory、UB 或 L1/L0 之间的实际搬移路径与格式变换。
 
-围绕 **2027 暑期实习** 与 **2028 秋招**，按四阶段串联平台三条课程线：
+## 三、Ascend C 四层 API 体系
 
-1. **W1–W3（筑基跑通）**：学完本课 `60` + **`61–67` 课（CANN 新手成长实战线）** 前半程，查漏补缺 `40–46` 入门课与 `27-roofline`。开通开发者空间/OpenI，独立手写 1 个带尾块对齐 + Double Buffer 的 Vector 融合算子，过 `msSanitizer` 零报错。
-2. **W4–W6（决赛内化 + Matmul）**：精学 **`50–56` 课（决赛代码解剖 7 讲）**——吃透 `50` 黄金对拍、`51` 路由审视、`52` 任务游标、`53` L1/L0/UB 账本、`54` AIC-AIV 同步、`55` HalfC 精度边界与 `56` 六步审视；完成 `61–67` 后半程，对照 `ops-transformer` 手写 1 个带 Golden 对拍的 Tiled Matmul。
-3. **W7–W9（msprof 证据 + 双生态）**：用 `msprof op` / `simulator` 做至少 **3 轮定向优化**并留存对比日志；精读 `catlass` 并用 `triton-ascend` 写对照核；补齐 `20–24`（KV Cache / FlashAttention / MoE / 量化），公开 1 个 E3/E4 级 GitHub/GitCode 算子作品集。
-4. **W10–W12（简历、机考与冲刺）**：复盘 `10-jd-map`、`11-interview`、`34-project-resume` 与调研文档 **30 道高频真题**；每日 2 题 LeetCode Medium + 每周 2 次 C++/算子手撕，完成 3 轮模拟面并定稿简历。
+Ascend C 基于标准 C++ 语法扩展，按抽象层次分为四个级别。语言扩展层 C API 直接面向指针与静态数组，控制粒度最细。基础 API 将计算单元与搬运单元抽象为基于 `Tensor` 的 C++ 函数，如 `DataCopy`、`Add`、`Cast`、`Mmad`、`Fixpipe` 等，是理解硬件行为与精细调优的核心工具。高阶 API 在基础 API 之上封装了单核常见复杂算法，典型代表是 `matmul::MatmulImpl` 与归一化接口，能够显著缩短开发周期。算子模板库与 Python 前端则进一步面向批量工程化场景与快速原型验证。
 
-## 四、每日学习与代码审视习惯
+本系列课程重点聚焦基础 API 与高阶 API。在写下第一个核函数之前，需要明确两个关键概念：张量 `Tensor` 的核心描述属性包括形状 `shape`、数据类型 `dtype` 以及内存物理排布格式 `format`，其中 `ND` 为通用行优先布局，而矩阵乘在 Cube 侧还会涉及分形排布格式；维度轴 `axis` 用于指定归约、切片或转置所作用的具体维度。
 
-- **每日 1 笔硬件账本（15 分钟）**：看任何 Ascend C 代码前先手算三数——单核任务量、片上容量 × `BUFFER_NUM` 占几 KB、单次 MTE2 是否满足 32B/512B 对齐与 ≥16KB。
-- **每周 1 次 6 步静态审视**：对照 `56-gmm-review-playbook` 逐项审视自己或 AI 写的代码：契约边界 → 类型指针宽度 → 片上容量与对齐 → 同步配对 → 低精度溢出 → 可证伪基准。
-- **每次优化记一条实验日志**：记录 `Commit → 假设 → 指标变化（us / mte2_ratio / 误差）→ 留或弃`。真数据与失败复盘，是校招面试最有说服力的硬核证据。
+## 四、课程路径与官方参考
+
+本平台的 `Ascend C 算子实战` 共安排十一节课，按官方 `cann-learning-hub` 的知识梯度递进推进：从 `01` 核函数与 `.asc` 直调、`02` `TPipe/TQue` 双缓冲流水、`03` 静态 Tensor 自主内存与显式同步、`04` 泛化 Tiling 与 `DataCopyPad` 尾块防护，逐步过渡到 `05` 归约与量化归一化、`06` 矩阵乘分形格式与高阶 `Matmul`、`07` 真正的 `__mix__(1, 2)` CV 融合算子、`08` 分块 Online Softmax，再收束于 `09` 调试排障与 `10` `msprof` 微架构调优。随后的 `Ascend C 进阶与工程` 覆盖 `TilingKey` 与开源仓测试、PyTorch 接入与 `Aclgraph` 入图、官方开发指南全景及面试白板推导。
+
+学习期间建议配合以下官方一手资料随时查阅接口定义与硬件限制：`cann/cann-learning-hub` 教程仓库、`cann/asc-devkit` API 文档与最佳实践样例、华为昇腾社区最新版《Ascend C 算子开发指南》以及开源算子仓 `ops-math` 与 `ops-nn`。

@@ -1,0 +1,41 @@
+[
+  {
+    "id": "q1",
+    "type": "choice",
+    "prompt": "在静态 Tensor 多轮循环复用同一组 UB 缓冲区时，HardEvent::V_MTE2 解决的是哪一类风险？",
+    "options": [
+      "A. 防止 MTE3 在 Vector 算完前写回 GM",
+      "B. 防止下一轮 MTE2 搬运覆写当前轮 Vector 尚未读完的输入缓冲",
+      "C. 防止 Vector 读取尚未从 GM 搬完的数据",
+      "D. 防止多个 AI Core 访问同一个地址"
+    ],
+    "answer": "B",
+    "explain": "V_MTE2 是反向同步：只有等当前轮 Vector 读取完 xLocal/yLocal 并 SetFlag 后，下一轮 MTE2 才能安全覆盖输入缓冲。"
+  },
+  {
+    "id": "q2",
+    "type": "choice",
+    "prompt": "为什么循环内反向同步 SetFlag 通常要加上 if (i + 1 < loopCount) 条件，而 WaitFlag 要加上 if (i != 0)？",
+    "options": [
+      "A. 仅为了减少代码行数",
+      "B. 第 0 轮无需等待上一轮，最后一轮也无需通知不存在的下一轮，从而保证 Set/Wait 严格配对",
+      "C. 编译器禁止在最后一轮调用 SetFlag",
+      "D. EVENT_ID0 只支持偶数轮"
+    ],
+    "answer": "B",
+    "explain": "反向同步跨相邻两轮配对，循环总计发出 loopCount-1 次 SetFlag 与 loopCount-1 次 WaitFlag，避免悬空信号。"
+  },
+  {
+    "id": "q3",
+    "type": "choice",
+    "prompt": "静态 Tensor 核函数在入口与退出位置通常分别需要调用哪两个接口？",
+    "options": [
+      "A. TPipe 与 TQue",
+      "B. InitSocState() 与 PipeBarrier<PIPE_ALL>()",
+      "C. CrossCoreSetFlag 与 CrossCoreWaitFlag",
+      "D. aclInit 与 aclFinalize"
+    ],
+    "answer": "B",
+    "explain": "InitSocState() 初始化全局状态寄存器；退出前 PipeBarrier<PIPE_ALL>() 等待所有在途指令执行完毕。"
+  }
+]

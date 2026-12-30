@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 430" width="880" height="430" role="img" aria-labelledby="title-18 desc-18">
+  <title id="title-18">PyTorch 算子接入路径与 Aclgraph 捕获-实例化-重放对比</title>
+  <desc id="desc-18">上方展示 .asc Kernel 经 pybind11 或 torch.library(PrivateUse1) 接入 PyTorch；下方对比 Eager 逐算子下发与 Aclgraph/NPUGraph 一次重放。</desc>
+  <defs>
+    <style>
+      .sans { font-family: 'PingFang SC','Hiragino Sans GB','Microsoft YaHei',system-ui,sans-serif; }
+      .mono { font-family: 'SF Mono',Menlo,Consolas,monospace; }
+      .title { font-size: 16px; font-weight: 700; fill: #0f172a; }
+      .subtitle { font-size: 12px; fill: #475569; }
+      .ct { font-size: 12px; font-weight: 700; }
+      .cs { font-size: 10.5px; }
+      .tiny { font-size: 9.5px; }
+    </style>
+    <marker id="arr-s18" viewBox="0 0 10 8" refX="8.5" refY="4" markerWidth="7" markerHeight="6" orient="auto">
+      <path d="M0,0.8 L9,4 L0,7.2 Z" fill="#475569"/>
+    </marker>
+    <marker id="arr-t18" viewBox="0 0 10 8" refX="8.5" refY="4" markerWidth="7" markerHeight="6" orient="auto">
+      <path d="M0,0.8 L9,4 L0,7.2 Z" fill="#0d9488"/>
+    </marker>
+    <marker id="arr-p18" viewBox="0 0 10 8" refX="8.5" refY="4" markerWidth="7" markerHeight="6" orient="auto">
+      <path d="M0,0.8 L9,4 L0,7.2 Z" fill="#7c3aed"/>
+    </marker>
+  </defs>
+
+  <rect x="2" y="2" width="876" height="426" rx="14" fill="#fafbfd" stroke="#e2e8f0" stroke-width="1.5"/>
+
+  <text x="28" y="34" class="sans title">Ascend C 接入 PyTorch 与 Aclgraph 入图执行链路</text>
+  <text x="28" y="54" class="sans subtitle">左侧区分两种 C++ 封装入口，下方展示 Aclgraph 如何将多次 Host 下发折叠为一次可执行流重放</text>
+
+  <!-- Top: Integration Layer -->
+  <rect x="28" y="72" width="824" height="122" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+  <text x="46" y="95" class="sans ct" fill="#0f172a">一、自定义 .asc Kernel 接入 PyTorch 的两条官方路径</text>
+
+  <rect x="46" y="110" width="166" height="66" rx="8" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.2"/>
+  <text x="129" y="136" text-anchor="middle" class="mono ct" fill="#5b21b6">custom_op.asc</text>
+  <text x="129" y="156" text-anchor="middle" class="sans cs" fill="#6d28d9">bisheng 编译为 .so</text>
+
+  <line x1="212" y1="130" x2="256" y2="124" stroke="#475569" stroke-width="1.5" marker-end="url(#arr-s18)"/>
+  <line x1="212" y1="156" x2="256" y2="162" stroke="#475569" stroke-width="1.5" marker-end="url(#arr-s18)"/>
+
+  <rect x="260" y="106" width="272" height="32" rx="6" fill="#f8fafc" stroke="#94a3b8" stroke-width="1"/>
+  <text x="396" y="126" text-anchor="middle" class="mono cs" font-weight="600" fill="#334155">pybind11：PYBIND11_MODULE 直绑</text>
+
+  <rect x="260" y="146" width="272" height="32" rx="6" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.2"/>
+  <text x="396" y="166" text-anchor="middle" class="mono cs" font-weight="600" fill="#115e59">torch.library + PrivateUse1 分发键</text>
+
+  <line x1="532" y1="122" x2="578" y2="122" stroke="#475569" stroke-width="1.5" marker-end="url(#arr-s18)"/>
+  <line x1="532" y1="162" x2="578" y2="162" stroke="#0d9488" stroke-width="1.5" marker-end="url(#arr-t18)"/>
+
+  <rect x="582" y="106" width="250" height="32" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+  <text x="707" y="126" text-anchor="middle" class="sans cs" fill="#475569">适合快速验证与 Eager 直接调用</text>
+
+  <rect x="582" y="146" width="250" height="32" rx="6" fill="#ecfdf5" stroke="#059669" stroke-width="1"/>
+  <text x="707" y="166" text-anchor="middle" class="sans cs" fill="#065f46">接入 Dispatcher / torch.compile 入图</text>
+
+  <!-- Bottom: Eager vs Aclgraph -->
+  <rect x="28" y="212" width="824" height="196" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+  <text x="46" y="236" class="sans ct" fill="#0f172a">二、Eager 逐算子下发 vs Aclgraph / NPUGraph 捕获与重放</text>
+
+  <!-- Eager Row -->
+  <text x="46" y="274" class="mono cs" font-weight="700" fill="#64748b">Eager 模式</text>
+  <rect x="132" y="254" width="110" height="32" rx="6" fill="#fef3c7" stroke="#d97706" stroke-width="1"/>
+  <text x="187" y="274" text-anchor="middle" class="sans tiny" fill="#92400e">Host 下发 Op1</text>
+  <rect x="248" y="254" width="76" height="32" rx="6" fill="#ede9fe" stroke="#7c3aed" stroke-width="1"/>
+  <text x="286" y="274" text-anchor="middle" class="mono tiny" fill="#5b21b6">Op1 执行</text>
+  <rect x="330" y="254" width="110" height="32" rx="6" fill="#fef3c7" stroke="#d97706" stroke-width="1"/>
+  <text x="385" y="274" text-anchor="middle" class="sans tiny" fill="#92400e">Host 下发 Op2</text>
+  <rect x="446" y="254" width="76" height="32" rx="6" fill="#ede9fe" stroke="#7c3aed" stroke-width="1"/>
+  <text x="484" y="274" text-anchor="middle" class="mono tiny" fill="#5b21b6">Op2 执行</text>
+  <rect x="528" y="254" width="110" height="32" rx="6" fill="#fef3c7" stroke="#d97706" stroke-width="1"/>
+  <text x="583" y="274" text-anchor="middle" class="sans tiny" fill="#92400e">Host 下发 Op3</text>
+  <rect x="644" y="254" width="76" height="32" rx="6" fill="#ede9fe" stroke="#7c3aed" stroke-width="1"/>
+  <text x="682" y="274" text-anchor="middle" class="mono tiny" fill="#5b21b6">Op3 执行</text>
+  <text x="734" y="274" class="sans tiny" fill="#b45309">短算子受限于调度间隙</text>
+
+  <!-- Aclgraph lifecycle -->
+  <text x="46" y="328" class="mono cs" font-weight="700" fill="#0f766e">Aclgraph</text>
+  <rect x="132" y="308" width="160" height="36" rx="7" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.2"/>
+  <text x="212" y="330" text-anchor="middle" class="sans cs" font-weight="600" fill="#115e59">① Capture 捕获 Stream</text>
+
+  <line x1="292" y1="326" x2="318" y2="326" stroke="#0d9488" stroke-width="1.5" marker-end="url(#arr-t18)"/>
+
+  <rect x="322" y="308" width="150" height="36" rx="7" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.2"/>
+  <text x="397" y="330" text-anchor="middle" class="sans cs" font-weight="600" fill="#115e59">② Instantiate 实例化</text>
+
+  <line x1="472" y1="326" x2="498" y2="326" stroke="#7c3aed" stroke-width="1.5" marker-end="url(#arr-p18)"/>
+
+  <rect x="502" y="308" width="330" height="36" rx="7" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.4"/>
+  <text x="667" y="330" text-anchor="middle" class="mono cs" font-weight="700" fill="#5b21b6">③ Replay：一次启动 → Op1 · Op2 · Op3 紧致执行</text>
+
+  <!-- Constraints bar -->
+  <rect x="46" y="362" width="786" height="32" rx="6" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="62" y="382" class="sans cs" fill="#475569">重放硬约束：输入 shape、执行分支与静态输入张量内存地址须保持稳定；新数据 copy_() 写入原地址，避免触发地址失效。</text>
+</svg>
