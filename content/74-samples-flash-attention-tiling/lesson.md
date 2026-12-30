@@ -1,70 +1,116 @@
-# 04｜分块注意力算子：FlashAttentionScore 与 Online Softmax
+# 09｜分块 Online Softmax：FlashAttention UB 驻留与因果掩码
 
-在 `CANN-Samples` 与 `ops-transformer` 中，`FlashAttentionScore` 是代表性的大模型融合算子。它不改变注意力本身的数学定义，而是利用 Online Softmax 递推公式，把原本需要写回 HBM 的 $S \times S$ 中间分数矩阵拆成小块留在片上 UB 内流式归约，从而消除中间结果往返外部显存的开销。
+标准 Attention 在计算出得分矩阵 $S = QK^T / \sqrt{d} \in \mathbb{R}^{M \times N}$ 后，若先将整张 `S` 写回 GM、再读出做 Softmax、再写回 GM 乘 $V$，当序列长度 $N$ 增大时，GM 访存开销按 $O(N^2)$ 增长。FlashAttention 的核心思想是在片上缓冲中按列块 `Bc` 遍历 `S[r, j..j+Bc)`，利用 **Online Softmax** 递推公式边遍历边更新行最大值、归一化分母和输出累加向量，无需将完整注意力权重矩阵落回 GM。
 
-## 1. 标准注意力的显存与带宽瓶颈
+本课在官方 CANN 8.5.0 上使用 `TBuf<VECCALC>` 和显式硬件事件同步，实现支持可选 Causal 掩码的分块 Online Softmax 注意力聚合：
 
-标准注意力 $O = \text{Softmax}(QK^T / \sqrt{d}) V$ 的非融合实现需要四趟外部访存：写出分数矩阵 $S$、读回 $S$ 计算 Softmax、写出概率矩阵 $P$、再读回 $P$ 与 $V$ 相乘。
-
-以单头 $M = N = 4096$ 且采用 FP32 存储中间分数为例，仅单头 $S$ 就需要 `4096 × 4096 × 4 B = 64 MiB`；如果是 32 个头，四趟读写总量达到 8 GiB。相比之下，昇腾 910B 单个 AIV 的 UB 容量仅有 192 KiB 即 196,608 B，无法容纳整张 $S$ 矩阵。即使只看单行，当 $N = 65536$ 时一行 FP32 分数也需要 256 KiB，依然超过 UB 上限。
-
-## 2. Online Softmax 分块更新公式与手算示例
-
-沿 $K$、$V$ 的序列维将长度为 $N$ 的一行分数切分为块宽 $B_c$，末块长度记为 `curBc = min(Bc, N - j)`。对于每一行查询向量 $r$，UB 中只需要维护三个滚动状态：当前最大值 $m$ 初值为 $-\infty$、归一化分母 $l$ 初值为 0、累积输出向量 $O \in \mathbb{R}^{D}$ 初值为全 0。
-
-处理第 $j$ 块分数 $s_{\text{blk}} \in \mathbb{R}^{\text{curBc}}$ 与值块 $V_{\text{blk}} \in \mathbb{R}^{\text{curBc} \times D}$ 时，按如下公式更新：
-
-$$m_{\text{blk}} = \max_{0 \le k < \text{curBc}} s_k, \qquad m_{\text{new}} = \max(m_{\text{old}}, m_{\text{blk}})$$
-$$\alpha = e^{m_{\text{old}} - m_{\text{new}}} \in [0, 1], \qquad p_k = e^{s_k - m_{\text{new}}} \in (0, 1]$$
-$$l_{\text{new}} = \alpha \cdot l_{\text{old}} + \sum_{k=0}^{\text{curBc}-1} p_k, \qquad O_{\text{new}} = \alpha \cdot O_{\text{old}} + \sum_{k=0}^{\text{curBc}-1} p_k V_{\text{blk}}[k]$$
-
-遍历完所有分块后，最后只需执行一次除法并转存为 FP16，即 $\text{Out}[r] = \text{Cast}_{\text{fp16}}(O / l)$，结果与全量 Softmax 数学等价。由于每步指数输入都不大于 0，也不会出现大数上溢。
-
-下面用一个两块样例验证递推过程。设 $N = 4$、$B_c = 2$、$D = 2$，分数为 `[100, 101 | 103, 99]`，直接计算 $e^{103}$ 会超过 FP32 上限变为 `Inf`；取 $V_0 = [[1, 0], [0, 2]]$、$V_1 = [[3, 1], [0, 4]]$：
-
-| 分块 | $m_{\text{new}}$ | $\alpha$ | $p = e^{s - m_{\text{new}}}$ | $l_{\text{new}}$ | $O_{\text{new}}$ |
-| --- | --- | --- | --- | --- | --- |
-| 块 0 | 101 | 0 | `[0.3679, 1.0]` | 1.3679 | `[0.3679, 2.0000]` |
-| 块 1 | 103 | $e^{-2} = 0.1353$ | `[1.0, 0.0183]` | 1.2034 | `0.1353 * O_0 + [3, 1] + 0.0183 * [0, 4] = [3.0498, 1.3439]` |
-
-最后计算 $O / l$ 得到 `[2.534, 1.117]`，与全局 Softmax 一致。实现中必须确保旧的 $l$ 与旧的 $O$ 同步乘以修正因子 $\alpha$；若漏掉对 $O$ 的缩放，最终输出就会偏离为 `[2.80, 2.55]`。
-
-![FlashAttentionScore UB 流式分块、Online Softmax 递推状态机与因果掩码跳块图](/media/diagrams/15-flashattention-online-softmax.svg)
-
-## 3. 因果掩码块跳过与 UB 容量核算
-
-在昇腾 910B 上，完整 FlashAttention 通常由 1 个 AIC 计算 `BMM1` 与 `BMM2`，配对的 2 个 AIV 平分行维度，在 192 KiB UB 中完成因果掩码、Online Softmax 与输出重缩放累加，再通过跨核信号衔接。
-
-对于因果掩码，第 $r$ 行只能关注 $c \le r$ 的位置，可见列数记为 `validN = causal ? min(N, r + 1) : N`。当分块起点 $j \ge \text{validN}$ 时，整块都位于遮蔽区，可以直接跳过不搬运也不计算指数，约可节省一半流量和计算量，同时避免了全 $-\infty$ 块因 `(-inf) - (-inf)` 触发 `NaN` 的问题。对角块仅需处理 `curBc = min(Bc, validN - j)` 列。
-
-取 `Bc = 64`、`D = 128`，列步距 `dPitch = AlignUp(D, 16)` 同时满足 `float` 与 `half` 的 32B 对齐，各缓冲占用如下：
-
-| `TBuf<VECCALC>` 缓冲 | 形状与字节 | 占比说明 |
-| --- | --- | --- |
-| `vBuf_` | `tileBc * dPitch * 4 B = 32 KiB` | 主要占用 |
-| `sBuf_` / `pBuf_` / `oBuf_` / `tmpBuf_` | `(2 * bcPitch + 2 * dPitch) * 4 B = 1.5 KiB` | 较小 |
-| `outBuf_` / `reduceTmpBuf_` | `dPitch * 2 B + 32 B = 0.3 KiB` | 较小 |
-| 峰值合计 | 仅与 $B_c D$ 有关，与序列长 $N$ 无关 | 约 33.8 KiB，低于 192 KiB |
-
-当调用方传入过大的 `Bc` 或 `D` 时，可在 `Init` 中把 `tileBc_` 钳制在 128 KiB 安全预算以内，Online Softmax 的数学结果不受分块宽度影响。
-
-## 4. 沙盒关键 API 签名速查
-
-本课练习使用的核心 `ascendc_sim.h` 接口签名如下：
-
-```cpp
-void DataCopy(const LocalTensor<T>& dst, const GlobalTensor<T>& src, uint32_t count);
-void DataCopyPad(const LocalTensor<T>& dst, const GlobalTensor<T>& src, uint32_t count);
-void Duplicate(const LocalTensor<T>& dst, S scalar, uint32_t count);
-void ReduceMax(const LocalTensor<T>& dst, const LocalTensor<T>& src, uint32_t count);
-void ReduceSum(const LocalTensor<T>& dst, const LocalTensor<T>& src, uint32_t count);
-void Adds(const LocalTensor<T>& dst, const LocalTensor<T>& src, S scalar, uint32_t count);
-void Muls(const LocalTensor<T>& dst, const LocalTensor<T>& src, S scalar, uint32_t count);
-void Add(const LocalTensor<T>& dst, const LocalTensor<T>& src0, const LocalTensor<T>& src1, uint32_t count);
-void Cast(const LocalTensor<DstT>& dst, const LocalTensor<SrcT>& src, RoundMode mode, uint32_t count);
-void PipeBarrier<PIPE_ALL>();
+```text
+对每行 r in [0, M):
+  validN = causal ? min(N, r + 1) : N
+  out[r, 0..D) = half_rint( Softmax(S[r, 0..validN)) @ V[0..validN, 0..D) )
 ```
 
-## 5. 本课练习
+## 一、Online Softmax 分块递推公式
 
-本课练习共 7 条测试。请在 `kernel.cpp` 中补全 `KernelOnlineSoftmaxAttention`，保持 `Init(const float* sGm, const float* vGm, half* outGm, uint32_t M, uint32_t N, uint32_t D, uint32_t Bc, bool causal)` 与 `Process()` 签名不变；实现按行多核切分与空核保护，计算 32B 对齐步距 `dPitch_`、`bcPitch_` 与安全 `tileBc_`；使用 `TBuf<VECCALC>` 配合显式 `MTE2_V`、`V_MTE2`、`V_MTE3`、`MTE3_V` 同步流式搬入 `S` 和 `V` 分块，借助 `ReduceMax`、`Adds`、`std::exp`、`ReduceSum`、`Muls`、`Add` 与 `Cast` 完成 Online Softmax，正确处理非整除尾块、大数防溢出与按全局行号截断的 `causal` 掩码跳过。
+对行 `r` 的前 `j` 个元素，假设已维护三个在线统计量：
+
+- 当前最大值 $m$（初始值 `-1e30f`）
+- 当前指数归一化分母 $l = \sum_{t < j} e^{S_{r,t} - m}$（初始值 `0.0f`）
+- 当前未归一化输出累加向量 $o \in \mathbb{R}^D$（初始全 `0.0f`）
+
+读入下一块 $S_{\text{blk}} = S[r, j..j+\text{curBc})$ 后，按以下步骤更新：
+
+1. 求当前块最大值 $m_{\text{blk}} = \max(S_{\text{blk}})$，更新全局最大值 $m_{\text{new}} = \max(m, m_{\text{blk}})$。
+2. 计算旧统计量的重标定系数：
+   $$\alpha = \begin{cases} 0, & j = 0 \\ e^{m - m_{\text{new}}}, & j > 0 \end{cases}$$
+   注意当 $j = 0$ 时直接令 $\alpha = 0$，不要计算 `exp(-1e30f - mNew)`。
+3. 计算当前块的局部指数权重与分母：
+   $$p = e^{S_{\text{blk}} - m_{\text{new}}}, \qquad l_{\text{blk}} = \sum_{k=0}^{\text{curBc}-1} p_k$$
+4. 用 $\alpha$ 缩放旧的累加输出并加上当前块的贡献：
+   $$o \leftarrow \alpha \cdot o + \sum_{k=0}^{\text{curBc}-1} p_k \cdot V[j+k, :]$$
+   $$l \leftarrow \alpha \cdot l + l_{\text{blk}}, \qquad m \leftarrow m_{\text{new}}$$
+
+全部有效块遍历完成后，统一做一次归一化并转为 `half` 写回：
+
+$$\text{out}[r, :] = \text{half\_rint}\!\left(\frac{1}{l} \cdot o\right)$$
+
+## 二、Causal 掩码与非对齐块尾处理
+
+启用因果掩码（`causal != 0`）时，第 `r` 行只允许关注 `0 .. min(N, r + 1) - 1` 列。直接将外层列循环上界截断为 `validN` 有两个好处：第一，完全跳过右上三角无效块，减少搬运和计算量；第二，当 `validN` 不是 `Bc`（或 8 个 `float`）的倍数时，最后一个块用 `DataCopyPad` 补齐：
+
+```cpp
+uint32_t curBc = (j + Bc_ > validN) ? (validN - j) : Bc_;
+uint32_t padBc = ((curBc + 7u) / 8u) * 8u;
+
+AscendC::DataCopyExtParams cp{1, static_cast<uint32_t>(curBc * sizeof(float)), 0, 0, 0};
+AscendC::DataCopyPadExtParams<float> pp{
+    true, 0, static_cast<uint8_t>(padBc - curBc), -1e30f
+};
+AscendC::DataCopyPad(sLocal, sGm_[r * N_ + j], cp, pp);
+```
+
+注意这里的 `paddingValue` 必须填 **`-1e30f`**（而不是 `0.0f`）：如果填 `0.0f` 且有效分数全为负数，`ReduceMax` 会把填充的 `0.0f` 误当成最大值；同时在 `Exp` 之后、调用 `ReduceSum` 之前，如果 `curBc < padBc`，还需要把尾部 `[curBc, padBc)` 清零（避免极小值残留影响）。
+
+## 三、显式 `TBuf` 同步配对
+
+本课全部缓冲均为 `TBuf<TPosition::VECCALC>`，不带 `TQue` 自动同步，因此在相邻不同硬件流水线读写同一块 `TBuf` 时必须显式插入 `SetFlag` / `WaitFlag`：
+
+| 数据交接方向 | 所需事件 | 作用 |
+| :--- | :--- | :--- |
+| `Vector` → `MTE2` | `HardEvent::V_MTE2` | 确保上一轮 `Adds` / `Muls` 读完 `sLocal` 或 `vLocal` 后再搬入新块 |
+| `MTE2` → `Vector` | `HardEvent::MTE2_V` | 确保 `DataCopy` / `DataCopyPad` 写完 UB 后再执行计算 |
+| `Vector` → `Scalar` | `HardEvent::V_S` | 确保 `ReduceMax` / `ReduceSum` / `Exp` 写完后再用 `GetValue` 读标量 |
+| `Scalar` → `Vector` | `HardEvent::S_V` | 确保 Scalar 读完或 `SetValue` 写完后再启动下一条向量指令 |
+| `Scalar` → `MTE2` | `HardEvent::S_MTE2` | 确保读取完标量 `pk = pLocal.GetValue(k)` 后再衔接 `vLocal` 搬运 |
+| `Vector` → `MTE3` | `HardEvent::V_MTE3` | 确保 `Cast(outLocal, ...)` 写完后再启动 `DataCopy` 写回 GM |
+| `MTE3` → `Vector` | `HardEvent::MTE3_V` | 确保上一行 `outLocal` 写回 GM 完成后再覆写 `outLocal` |
+
+## 四、UB 缓冲驻留账本
+
+本课 `Bc <= 16`、`D <= 16` 时，单核常驻 8 块 `TBuf` 的字节数如下：
+
+```text
+sBuf_   : Bc × 4 B
+pBuf_   : Bc × 4 B
+vBuf_   : D  × 4 B
+oBuf_   : D  × 4 B
+tmpBuf_ : D  × 4 B
+redBuf_ : 32 B
+workBuf_: Bc × 4 B + 256 B
+outBuf_ : D  × 2 B
+```
+
+对于 `Bc = 16, D = 16`，总计不足 1 KiB。即使扩展到 `Bc = 128, D = 128`，总占用也仅约 `4.3 KiB`（远低于 192 KiB）。
+
+## 五、关键计算片段与 `AscendC::Exp`
+
+设备侧计算重标定系数 `alpha` 与局部指数权重均直接调用 `AscendC::Exp`（注意标量位置同样按 8 元素宽度调用，保证 32B 向量对齐）：
+
+```cpp
+// 计算 alpha = exp(m - mNew)（仅 j > 0）
+redLocal.SetValue(0, m - mNew);
+AscendC::SetFlag<AscendC::HardEvent::S_V>(EVENT_ID0);
+AscendC::WaitFlag<AscendC::HardEvent::S_V>(EVENT_ID0);
+AscendC::Exp(redLocal, redLocal, 8);
+AscendC::SetFlag<AscendC::HardEvent::V_S>(EVENT_ID0);
+AscendC::WaitFlag<AscendC::HardEvent::V_S>(EVENT_ID0);
+alpha = redLocal.GetValue(0);
+
+// 计算当前块 p = exp(s - mNew)
+AscendC::Adds(sLocal, sLocal, -mNew, padBc);
+AscendC::PipeBarrier<PIPE_V>();
+AscendC::Exp(pLocal, sLocal, padBc);
+AscendC::PipeBarrier<PIPE_V>();
+```
+
+累加 `V` 时逐行 `k = 0..curBc-1` 取出 `pk = pLocal.GetValue(k)`，搬入 `vGm_[(j + k) * D_]`，用 `Muls(tmpLocal, vLocal, pk, D_)` 与 `Add(oLocal, oLocal, tmpLocal, D_)` 累加到 `oLocal`。
+
+## 六、课后练习指南
+
+本课练习文件为 `exercise/kernel.cpp`，评测覆盖两组 CPU 孪生用例（全注意力 `M=4, N=32, D=16, Bc=16, causal=0, cores=2` 与 Causal 掩码 `M=16, N=32, D=16, Bc=8, causal=1, cores=2`）以及一组 `camodel` 仿真（`M=4, N=32, D=16, Bc=16, causal=1, cores=2`）。请按顺序完成：
+
+- `TODO 1`：按行均匀切分 `[0, til.M)`，处理 `myRows_ == 0` 空核。
+- `TODO 2`：绑定 `sGm_`、`vGm_`、`outGm_`，初始化 8 块 `TBuf<VECCALC>`。
+- `TODO 3`：对每行用 `AscendC::Duplicate(oLocal, 0.0f, D_)` 初始化累加器；按 `Bc_` 遍历 `j < validN`，完成 `DataCopyPad` 补 `-1e30f`、`ReduceMax`、`Exp`（`alpha` 与 `p`）、尾部清零、`ReduceSum`、缩放 `oLocal` 与累加 `p[k] * V[j+k]`；循环结束后 `Muls(oLocal, oLocal, 1.0f / l, D_)`、`Cast(CAST_RINT)` 并写回 `outGm_[r * D_]`。
+
+常见错误：一是 `DataCopyPad` 尾部填充 `0.0f` 导致负分数行 `mBlk` 错算为 `0`；二是 `j == 0` 时没有跳过 `alpha` 缩放，导致 `exp(-1e30f)` 或旧 `oLocal` 异常；三是 `V_S` / `S_V` / `V_MTE2` / `MTE2_V` 漏配对造成标量读到旧结果或 DMA 覆盖未消费缓冲。

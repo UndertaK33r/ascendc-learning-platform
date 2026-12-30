@@ -27,6 +27,7 @@ type LabTemplate struct {
 	Title       string   `json:"title"`
 	Level       string   `json:"level"`
 	Category    string   `json:"category"`
+	Mode        string   `json:"mode,omitempty"` // "cann_sim" | "cann_cpu" | "sim_legacy"
 	Tags        []string `json:"tags,omitempty"`
 	Description string   `json:"description"`
 	Challenge   string   `json:"challenge,omitempty"`
@@ -39,6 +40,7 @@ type labTemplateMeta struct {
 	Title       string   `json:"title"`
 	Level       string   `json:"level"`
 	Category    string   `json:"category"`
+	Mode        string   `json:"mode"`
 	Tags        []string `json:"tags,omitempty"`
 	Description string   `json:"description"`
 	Challenge   string   `json:"challenge"`
@@ -53,6 +55,17 @@ func (s *Server) labDirectory() string {
 		return s.labDir
 	}
 	return filepath.Join("sandbox", "ascend_sim", "templates")
+}
+
+func (s *Server) cannLabDirectory() string {
+	if s.cannLabDir != "" {
+		return s.cannLabDir
+	}
+	// 当测试仅注入 s.labDir 做隔离单测时，不混入真实 sandbox/cann_templates 目录。
+	if s.labDir != "" {
+		return ""
+	}
+	return filepath.Join("sandbox", "cann_templates")
 }
 
 // isSafeLabFile 仅允许单层 .cpp 文件名，拒绝路径分隔符、相对跳转与隐藏文件。
@@ -166,6 +179,7 @@ func loadLabTemplates(dir string) []LabTemplate {
 			Title:       m.Title,
 			Level:       m.Level,
 			Category:    m.Category,
+			Mode:        strings.TrimSpace(m.Mode),
 			Tags:        append([]string(nil), m.Tags...),
 			Description: m.Description,
 			Challenge:   m.Challenge,
@@ -245,8 +259,40 @@ int main() {
 // ---------------------------------------------------------------------------
 
 func (s *Server) handleLabTemplates(w http.ResponseWriter, r *http.Request) {
-	templates := loadLabTemplates(s.labDirectory())
-	writeJSON(w, 200, map[string]any{"templates": templates})
+	// 生产环境仅返回官方 CANN 8.5.0 双模式模板（不再混入旧版软仿真假 API 模板）；
+	// 仅在单元测试显式注入 s.labDir 时读取指定测试目录。
+	if s.labDir != "" {
+		var all []LabTemplate
+		if s.cannLabDir != "" {
+			if _, jerr := os.Stat(filepath.Join(s.cannLabDir, "templates.json")); jerr == nil {
+				cannTpls := loadLabTemplates(s.cannLabDir)
+				for i := range cannTpls {
+					if cannTpls[i].Mode == "" {
+						cannTpls[i].Mode = "cann_sim"
+					}
+				}
+				all = append(all, cannTpls...)
+			}
+		}
+		legacy := loadLabTemplates(s.labDirectory())
+		for i := range legacy {
+			if legacy[i].Mode == "" {
+				legacy[i].Mode = "sim_legacy"
+			}
+		}
+		all = append(all, legacy...)
+		writeJSON(w, 200, map[string]any{"templates": all})
+		return
+	}
+
+	cannDir := s.cannLabDirectory()
+	cannTpls := loadLabTemplates(cannDir)
+	for i := range cannTpls {
+		if cannTpls[i].Mode == "" {
+			cannTpls[i].Mode = "cann_sim"
+		}
+	}
+	writeJSON(w, 200, map[string]any{"templates": cannTpls})
 }
 
 func (s *Server) handleLabRun(w http.ResponseWriter, r *http.Request) {
@@ -254,6 +300,7 @@ func (s *Server) handleLabRun(w http.ResponseWriter, r *http.Request) {
 		Code       string `json:"code"`
 		TemplateID string `json:"template_id"`
 		Language   string `json:"language"` // "" | "ascendc" | "python"
+		Mode       string `json:"mode"`     // "" | "sim_legacy" | "cann_cpu" | "cann_sim"
 	}
 	in, ok := decode[req](w, r)
 	if !ok {
@@ -277,13 +324,22 @@ func (s *Server) handleLabRun(w http.ResponseWriter, r *http.Request) {
 	}
 
 	lang := strings.ToLower(strings.TrimSpace(in.Language))
+	mode := strings.ToLower(strings.TrimSpace(in.Mode))
 	var (
 		res *LabRunResult
 		err error
 	)
 	switch lang {
 	case "", "ascendc", "cpp", "c++":
-		res, err = s.sandbox.RunAscendLab(r.Context(), in.Code)
+		switch mode {
+		case "", "cann_sim":
+			res, err = s.sandbox.RunCannLab(r.Context(), in.Code, "cann_sim")
+		case "cann_cpu":
+			res, err = s.sandbox.RunCannLab(r.Context(), in.Code, "cann_cpu")
+		default:
+			writeErr(w, 400, "不支持的仿真模式: %q（已统一使用官方 CANN 8.5.0：仅支持 cann_sim / cann_cpu）", in.Mode)
+			return
+		}
 	case "python", "py":
 		res, err = s.sandbox.RunPythonLab(r.Context(), in.Code)
 	default:

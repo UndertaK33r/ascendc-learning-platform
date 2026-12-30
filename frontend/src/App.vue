@@ -75,9 +75,23 @@ let saveTimer: ReturnType<typeof setTimeout> | null = null
 
 const readingProgress = ref(0)
 
-// Overlays
+// Overlays & dockable AI pane
 const commandOpen = ref(false)
 const aiDrawerOpen = ref(false)
+const AI_DOCK_KEY = 'lp.dou.ai.dock'
+const AI_WIDTH_KEY = 'lp.dou.ai.width'
+const aiDocked = ref(
+  localStorage.getItem(AI_DOCK_KEY) === null
+    ? window.innerWidth >= 1100
+    : localStorage.getItem(AI_DOCK_KEY) === '1',
+)
+const aiWidth = ref(Math.min(760, Math.max(360, Number(localStorage.getItem(AI_WIDTH_KEY)) || 440)))
+watch(aiDocked, (v) => {
+  try { localStorage.setItem(AI_DOCK_KEY, v ? '1' : '0') } catch { /* ignore */ }
+})
+watch(aiWidth, (v) => {
+  try { localStorage.setItem(AI_WIDTH_KEY, String(Math.round(v))) } catch { /* ignore */ }
+})
 const dashboardOpen = ref(false)
 const settingsOpen = ref(false)
 
@@ -439,6 +453,7 @@ async function syncFromHash() {
 async function boot() {
   applyTheme(theme.value)
   chatStore.loadSessions()
+  chatStore.loadConfig()
   try {
     const [listRes, h, srcRes] = await Promise.all([
       api.lessons(),
@@ -559,6 +574,7 @@ onBeforeUnmount(() => {
           @toggle-ai-drawer="aiDrawerOpen = !aiDrawerOpen"
         />
 
+        <div class="lp-stage-row">
         <DouLayoutMain class="lp-stage">
           <!-- Mode 1: Course Learning — Clean Card / DouSplitter Workbench -->
           <template v-if="workMode === 'learn'">
@@ -764,11 +780,27 @@ onBeforeUnmount(() => {
           <!-- Mode 3: Standalone Full-Page AI Companion -->
           <ChatWorkspace v-if="workMode === 'chat'" mode="page" />
         </DouLayoutMain>
+
+        <!-- Docked side-by-side AI pane inside workspace row -->
+        <AiDrawer
+          v-if="workMode !== 'chat' && aiDocked"
+          v-model:open="aiDrawerOpen"
+          v-model:docked="aiDocked"
+          v-model:width="aiWidth"
+          @open-full-page="setWorkMode('chat')"
+        />
+        </div>
       </div>
     </DouLayout>
 
-    <!-- Quick Right AI Drawer -->
-    <AiDrawer v-model:open="aiDrawerOpen" @open-full-page="setWorkMode('chat')" />
+    <!-- Floating overlay AI drawer when undocked -->
+    <AiDrawer
+      v-if="workMode !== 'chat' && !aiDocked"
+      v-model:open="aiDrawerOpen"
+      v-model:docked="aiDocked"
+      v-model:width="aiWidth"
+      @open-full-page="setWorkMode('chat')"
+    />
 
     <!-- Growth Dashboard & Settings Dialogs -->
     <DashboardDialog

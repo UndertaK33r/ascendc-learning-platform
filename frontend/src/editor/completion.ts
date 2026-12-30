@@ -144,13 +144,18 @@ const CPP_SCOPES: Record<string, CodeCompletion[]> = {
     kind: 'constant',
     detail: 'RoundMode',
   })),
-  AscendSim: [
-    { label: 'Reset', kind: 'function', snippet: 'Reset("${1:KernelName}")' },
-    { label: 'LaunchVector', kind: 'function', snippet: 'LaunchVector(${1:4}, [&](uint32_t, uint32_t) {\n    $0\n})' },
-    { label: 'LaunchCube', kind: 'function', snippet: 'LaunchCube(${1:4}, [&](uint32_t, uint32_t) {\n    $0\n})' },
-    { label: 'LaunchMix', kind: 'function', snippet: 'LaunchMix(${1:4}, [&](uint32_t, uint32_t) {\n    $0\n})' },
-    { label: 'AllChecksPassed', kind: 'function', insert: 'AllChecksPassed()' },
-    { label: 'EmitTraceJSON', kind: 'function', insert: 'EmitTraceJSON()' },
+  matmul: [
+    { label: 'MatmulType', kind: 'type', snippet: 'MatmulType<AscendC::TPosition::GM, CubeFormat::ND, ${1:half}>' },
+    { label: 'MatmulImpl', kind: 'type', snippet: 'MatmulImpl<${1:AType}, ${2:BType}, ${3:CType}>' },
+  ],
+  AscendC: [
+    { label: 'GetBlockIdx', kind: 'function', insert: 'GetBlockIdx()' },
+    { label: 'GetBlockNum', kind: 'function', insert: 'GetBlockNum()' },
+    { label: 'GetSubBlockIdx', kind: 'function', insert: 'GetSubBlockIdx()' },
+    { label: 'SetKernelMode', kind: 'function', snippet: 'SetKernelMode(KernelMode::${1:AIV_MODE})' },
+    { label: 'SetFlag', kind: 'function', snippet: 'SetFlag<AscendC::HardEvent::${1:MTE2_V}>(EVENT_ID0)' },
+    { label: 'WaitFlag', kind: 'function', snippet: 'WaitFlag<AscendC::HardEvent::${1:MTE2_V}>(EVENT_ID0)' },
+    { label: 'PipeBarrier', kind: 'function', snippet: 'PipeBarrier<${1:PIPE_V}>()' },
   ],
   std: ['vector', 'array', 'max', 'min', 'fabs', 'abs', 'sqrt', 'exp', 'log', 'printf', 'fill', 'memcpy'].map((n) => ({
     label: n,
@@ -173,7 +178,7 @@ const ASCENDC_KWS: CodeCompletion[] = [
   '__global__', '__aicore__', 'constexpr', 'const', 'auto', 'class', 'struct', 'public', 'private',
   'template', 'typename', 'void', 'bool', 'int', 'float', 'half', 'bfloat16_t', 'int8_t', 'uint8_t',
   'int16_t', 'uint16_t', 'int32_t', 'uint32_t', 'int64_t', 'uint64_t', 'GM_ADDR', 'LocalTensor',
-  'GlobalTensor', 'TBuf', 'TQue', 'TPipe', 'QuePosition', 'HardEvent', 'RoundMode', 'AscendSim',
+  'GlobalTensor', 'TBuf', 'TQue', 'TPipe', 'QuePosition', 'HardEvent', 'RoundMode', 'AscendC', 'matmul',
   'GetBlockIdx', 'GetBlockNum', 'GetSubBlockIdx',
 ].map((label) => ({
   label,
@@ -460,7 +465,7 @@ export function createCannCodeExtension(opts: EditorExtensionOptions): CodeExten
       if (isCpp) {
         const { symbols, varTypes } = extractCppSymbols(src, req.word.from, req.word.to)
 
-        // Scope completion: QuePosition::, HardEvent::, AscendSim::, std::
+        // Scope completion: QuePosition::, HardEvent::, AscendC::, matmul::, std::
         const scopeM = beforeWord.match(/([A-Za-z_]\w*)::$/)
         if (scopeM) {
           const items = CPP_SCOPES[scopeM[1]!]

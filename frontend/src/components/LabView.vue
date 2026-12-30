@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { toast } from 'dou-ui'
 import { DouCodeDiff, DouCodeEditor, type CodeSelection } from '@dou-ui/code'
-import type { LabRunResult, LabTemplate } from '@/types'
+import type { LabRunMode, LabRunResult, LabTemplate } from '@/types'
 import { api } from '@/api'
 import { BLANK_LAB_TEMPLATE } from '@/data/templates'
 import { ascendc } from '@/editor/ascendc'
@@ -31,9 +31,20 @@ const emit = defineEmits<{
 const templates = ref<LabTemplate[]>([BLANK_LAB_TEMPLATE])
 const activeId = ref<string>(BLANK_LAB_TEMPLATE.id)
 const code = ref<string>(BLANK_LAB_TEMPLATE.code)
+const runMode = ref<LabRunMode>('cann_sim')
 const running = ref(false)
 const lastRun = ref<LabRunResult | null>(null)
 const cycleHistoryMap = ref<Record<string, number[]>>({})
+
+const modeLabel = computed(() => {
+  if (runMode.value === 'cann_sim') return '官方 camodel'
+  return '官方 CPU 孪生'
+})
+
+const runTooltip = computed(() => {
+  if (runMode.value === 'cann_sim') return '使用官方 bisheng 编译并在 Ascend910B1 camodel + msprof 中运行 (⌘↵)'
+  return '使用官方 tikicpulib::Ascend910B1 CPU 孪生模式编译运行 (⌘↵)'
+})
 const splitPct = ref(50)
 const dashTab = ref<string>('trace')
 const editorView = ref<'code' | 'diff'>('code')
@@ -96,6 +107,7 @@ function loadTemplate(id: string) {
   persistDraft()
   activeId.value = id
   const tpl = templates.value.find((t) => t.id === id) || BLANK_LAB_TEMPLATE
+  runMode.value = tpl.mode || 'cann_sim'
   let saved = ''
   try { saved = localStorage.getItem(draftKey(id)) || '' } catch { /* ignore */ }
   code.value = saved || tpl.code
@@ -137,11 +149,16 @@ async function runLab() {
   abortCtrl = new AbortController()
   try {
     const res = await api.labRun(
-      { code: code.value, template_id: activeId.value, language: 'ascendc' },
+      { code: code.value, template_id: activeId.value, language: 'ascendc', mode: runMode.value },
       abortCtrl.signal,
     )
     lastRun.value = res
-    const cyc = Number(res.trace?.total_cycles ?? res.trace?.cycles ?? 0)
+    const cycObj = res.trace?.cycles
+    const cyc = Number(
+      (cycObj && typeof cycObj === 'object' ? (cycObj as Record<string, number>).total : cycObj) ??
+      res.trace?.total_cycles ??
+      0,
+    )
     if (cyc > 0) {
       const prev = cycleHistoryMap.value[activeId.value] || []
       cycleHistoryMap.value[activeId.value] = [...prev.slice(-11), cyc]
@@ -149,10 +166,10 @@ async function runLab() {
     emitSync()
     if (!res.compile_ok || !res.ok) {
       dashTab.value = res.trace ? 'trace' : 'console'
-      toast.warning(res.compile_ok ? '算子运行未通过自检' : 'C++17 / Ascend C 编译报错')
+      toast.warning(res.compile_ok ? '算子运行未通过自检' : `${modeLabel.value} 编译报错`)
     } else {
       dashTab.value = 'trace'
-      toast.success(`910B 仿真成功（${(res.duration_ms / 1000).toFixed(2)}s）`)
+      toast.success(`${modeLabel.value} 成功（${(res.duration_ms / 1000).toFixed(2)}s）`)
     }
   } catch (e) {
     if ((e as Error).name !== 'AbortError') toast.danger((e as Error).message)
@@ -222,11 +239,19 @@ onMounted(fetchTemplates)
         </div>
 
         <DouToolbar size="sm">
+          <DouSegmentedControl
+            v-model="runMode"
+            size="sm"
+            :options="[
+              { value: 'cann_sim', label: '官方 camodel' },
+              { value: 'cann_cpu', label: '官方 CPU 孪生' },
+            ]"
+          />
           <DouButton v-if="running" size="sm" variant="soft" tone="danger" @click="cancelRun">
             <template #leading><DouIcon><SquareStopIcon /></DouIcon></template>
             取消
           </DouButton>
-          <DouTooltip content="编译 C++17 / Ascend C 并在 910B 模拟器中运行 (⌘↵)">
+          <DouTooltip :content="runTooltip">
             <DouButton size="sm" variant="solid" :loading="running" @click="runLab">
               <template #leading><DouIcon><PlayIcon /></DouIcon></template>
               编译并仿真
@@ -318,7 +343,7 @@ onMounted(fetchTemplates)
 
               <div class="ed-foot">
                 <div class="ed-foot-left">
-                  <span class="ed-foot-status">{{ running ? '910B 仿真运行中…' : '草稿已自动保存' }}</span>
+                  <span class="ed-foot-status">{{ running ? `${modeLabel} 运行中…` : '草稿已自动保存' }}</span>
                   <span class="faint ed-foot-hint">支持 Ascend C 实时检查 · ⌘. 一键修复</span>
                 </div>
                 <div class="ed-foot-right">
@@ -349,7 +374,7 @@ onMounted(fetchTemplates)
                   <div style="padding: 14px 0; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; height: 100%;">
                     <DouAlert v-if="lastRun?.error" tone="danger" title="运行异常" show-icon>{{ lastRun.error }}</DouAlert>
                     <div v-if="lastRun?.compile_output">
-                      <div class="faint" style="font-size: 11.5px; margin-bottom: 4px;">g++ 编译诊断</div>
+                      <div class="faint" style="font-size: 11.5px; margin-bottom: 4px;">{{ lastRun.engine === 'cann_sim' ? 'bisheng / cmake 编译输出' : 'tikicpulib / cmake 编译输出' }}</div>
                       <pre class="console-pre is-err">{{ lastRun.compile_output }}</pre>
                     </div>
                     <div v-if="lastRun?.stderr">

@@ -2,7 +2,7 @@
   {
     "id": "r1",
     "title": "小张量仍按全部 availableCores 启动核函数导致空核越界踩踏 GM",
-    "source_ref": "多级静态分发 vs TilingKey 动态分发",
+    "source_ref": "[[src:kernel.asc:5154-5182|run_kernel 核数管控与分级分发]]",
     "scenario": "op_host 侧已经算出了小输入实际需要的核数 usedCores，却忘了把它传给 SetBlockDim，而 Device 侧直接用 GetBlockIdx() * formerElems 计算偏移读写 GM。请找出导致空核被启动并越界读写的那一行。",
     "start_line": 24,
     "code": "uint32_t totalBlocks = (totalElems + alignElems - 1u) / alignElems;\nuint32_t usedCores = (totalBlocks < availableCores) ? totalBlocks : availableCores;\ntiling.set_usedCores(usedCores);\ntiling.set_formerElems(formerElems);\ncontext->SetBlockDim(availableCores);",

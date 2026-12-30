@@ -3,6 +3,7 @@ export type LearnLayout = 'split' | 'read' | 'code'
 export type LayoutMode = 'split' | 'read' | 'code'
 export type ThemeMode = 'light' | 'sepia' | 'dark'
 export type AIMode = 'tutor' | 'socratic' | 'review'
+export type ReasoningEffort = '' | 'low' | 'medium' | 'high'
 export type ZenTarget = 'course' | 'lab' | 'scratch_cpp' | 'scratch_py'
 
 export interface HealthStatus {
@@ -225,11 +226,14 @@ export interface RunResult {
   error?: string
 }
 
+export type LabRunMode = 'cann_sim' | 'cann_cpu'
+
 export interface LabTemplate {
   id: string
   title: string
   level: string
   category: string
+  mode?: LabRunMode
   tags?: string[]
   description: string
   challenge?: string
@@ -246,6 +250,7 @@ export interface LabRunResult {
   stderr: string
   duration_ms: number
   timed_out: boolean
+  engine?: string
   trace?: NPUTrace | null
   error?: string
 }
@@ -299,4 +304,6 @@ export interface AIConfigView {
   model: string
   has_key: boolean
   key_hint: string
+  reasoning_effort?: ReasoningEffort
+  context_window?: number
 }

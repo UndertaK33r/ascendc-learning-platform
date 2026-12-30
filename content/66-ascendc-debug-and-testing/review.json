@@ -2,7 +2,7 @@
   {
     "id": "r1",
     "title": "输出显存初始化为 0x00 导致漏写全零行或尾行假绿",
-    "source_ref": "输出 0xA5 脏内存初始化",
+    "source_ref": "[[src:main.asc:100-105|输出 0xA5 脏内存初始化原版]]",
     "scenario": "有人觉得 0xA5 看起来像魔数，顺手把输出设备缓冲的初始化改成了 0x00。请找出削弱漏写检测防线的那一行。",
     "start_line": 100,
     "code": "                if (spec.bytes)\n                    check(aclrtMemcpy(ptr, spec.bytes, host.data(), spec.bytes,\n                                      ACL_MEMCPY_HOST_TO_DEVICE));\n            } else if (spec.bytes) {\n                check(aclrtMemset(ptr, spec.bytes, 0x00, spec.bytes));\n            }",
@@ -23,7 +23,7 @@
   {
     "id": "r2",
     "title": "精度对拍只看 nanmean 平均误差掩盖 NaN 与尾列全错",
-    "source_ref": "sample.py 双门限对拍",
+    "source_ref": "[[src:sample.py:69-82|sample.py 双门限对拍原版]]",
     "scenario": "维护者为简化校验脚本，把逐元素双门限换成了全局平均绝对误差。指出放过单个 NaN 且掩盖局部 100% 错值的两行代码。",
     "start_line": 69,
     "code": "            a, b = [np.frombuffer(v, dtype=dtype) for v in (raw, golden)]\n            diff = np.abs(a.astype(np.float64) - b.astype(np.float64))\n            mae = float(np.nanmean(diff))\n            ok = mae <= 1e-3\n            print(('PASS' if ok else 'Wrong Answer') + f': {name}, mae={mae:.6f}')",

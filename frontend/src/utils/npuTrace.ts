@@ -4,7 +4,7 @@ export const NPU_BANKS = [
   { key: 'L1', label: 'L1', cap: 512 * 1024, color: 'var(--dou-color-chart-6)' },
   { key: 'L0A', label: 'L0A', cap: 64 * 1024, color: 'var(--dou-color-chart-4)' },
   { key: 'L0B', label: 'L0B', cap: 64 * 1024, color: 'var(--dou-color-chart-3)' },
-  { key: 'L0C', label: 'L0C', cap: 256 * 1024, color: 'var(--dou-color-chart-5)' },
+  { key: 'L0C', label: 'L0C', cap: 128 * 1024, color: 'var(--dou-color-chart-5)' },
   { key: 'UB', label: 'UB', cap: 192 * 1024, color: 'var(--dou-color-chart-2)' },
 ] as const
 
@@ -147,7 +147,7 @@ export function normalizeTrace(
   const hasRun = !!runRes
   const t = (hasTrace ? trace : {}) as Record<string, unknown>
 
-  // 1. 片上 SRAM 五大独立 Bank 水位（L1 512K / L0A 64K / L0B 64K / L0C 256K / UB 192K）
+  // 1. 片上 SRAM 五大独立 Bank 水位（L1 512K / L0A 64K / L0B 64K / L0C 128K / UB 192K）
   const memRaw = t.memory || t.sram || t.mem
   const memObj = memRaw && typeof memRaw === 'object' && !Array.isArray(memRaw)
     ? (memRaw as Record<string, unknown>)

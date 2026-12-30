@@ -1,67 +1,75 @@
-#pragma once
-#include "ascendc_sim.h"
-#include <cstdint>
+// 第 01 课实战（官方 CANN 8.5.0 / Ascend910B1）：最小可运行算子骨架（单核单块 AddCustom）
+// 目标：完成单核 half 类型向量加法 z[i] = x[i] + y[i]，本课只关注 5 个核心对象与三级流水：
+//   GM_ADDR / GlobalTensor / TPipe / TQue(VECIN/VECOUT, 1) / DataCopy / Add
+// 注意：本课所有测试均固定 cores=1、length <= 256 且为 16 的倍数（32B 对齐）；
+//       多核切分与 Tiling 结构体放到第 02 课引入。
+#include "kernel_operator.h"
 
-using namespace AscendC;
+constexpr uint32_t MAX_TILE_LENGTH = 256;
 
-// 第 01 课实战：实现你的第一个多核 Ascend C 向量加法算子 z = x + y
-// 要求：
-//   1. Init 中按 8 元素 (32B) 对齐完成多核切分，绑定 GlobalTensor 并初始化 TPipe / TQue
-//   2. Process 中按 tileLength 分块循环执行 CopyIn -> Compute -> CopyOut
-//   3. DataCopy 严格满足 32B 对齐，AllocTensor 得到的 LocalTensor 全部成对 FreeTensor
-class KernelAddCustom {
+class KernelAddSingle {
 public:
-    void Init(float* xGm, float* yGm, float* zGm, uint32_t totalLength, uint32_t tileLength) {
-        // TODO 1: 使用 GetBlockIdx() / GetBlockNum() 按 8 个 float (32B) 粒度计算本核的
-        //         blockOffset_ 与 blockLength_（注意处理 blockLength_ == 0 的空核）。
-        (void)xGm;
-        (void)yGm;
-        (void)zGm;
-        (void)totalLength;
-        (void)tileLength;
-        blockLength_ = 0u;
-        tileLength_ = 0u;
+    __aicore__ inline KernelAddSingle() {}
 
-        // TODO 2: 调用 xG_.SetGlobalBuffer / yG_.SetGlobalBuffer / zG_.SetGlobalBuffer
-        //         绑定本核负责的 GM 区间。
+    __aicore__ inline void Init(GM_ADDR x, GM_ADDR y, GM_ADDR z, uint32_t length)
+    {
+        length_ = length;
+        // TODO 1: 使用 SetGlobalBuffer 将 GM_ADDR x / y / z 绑定到 xGm_ / yGm_ / zGm_
+        //         示例：xGm_.SetGlobalBuffer((__gm__ half *)x, length_);
+        (void)x;
+        (void)y;
+        (void)z;
 
-        // TODO 3: 调用 pipe_.InitBuffer 为 inQueueX_ / inQueueY_ / outQueueZ_ 分配
-        //         tileLength_ * sizeof(float) 字节的 UB 缓冲。
+        // TODO 2: 使用 pipe_.InitBuffer 初始化三个队列（注意第三参数单位是字节数）：
+        //         inQueueX_ / inQueueY_ / outQueueZ_，长度均为 MAX_TILE_LENGTH * sizeof(half)
     }
 
-    void Process() {
-        if (blockLength_ == 0u || tileLength_ == 0u) {
-            return;
-        }
-        // TODO 4: 以 tileLength_ 为步长遍历 [0, blockLength_)，
-        //         对每个分块依次调用 CopyIn(offset, curLen) -> Compute(curLen) -> CopyOut(offset, curLen)。
+    __aicore__ inline void Process()
+    {
+        // TODO 3: 按顺序调用 CopyIn() -> Compute() -> CopyOut()
     }
 
 private:
-    void CopyIn(uint32_t offset, uint32_t curLen) {
-        // TODO 5: AllocTensor -> DataCopy(GM -> UB) -> EnQue
-        (void)offset;
-        (void)curLen;
+    __aicore__ inline void CopyIn()
+    {
+        // TODO 4:
+        //   1. 从 inQueueX_ / inQueueY_ 调用 AllocTensor<half>() 申请 UB 张量
+        //   2. 调用 AscendC::DataCopy(dstLocal, gmTensor, length_) 从 GM 搬入 UB
+        //   3. 调用 EnQue() 提交给 Vector 阶段
     }
 
-    void Compute(uint32_t curLen) {
-        // TODO 6: DeQue -> AllocTensor(z) -> Add -> EnQue(z) -> FreeTensor(x, y)
-        (void)curLen;
+    __aicore__ inline void Compute()
+    {
+        // TODO 5:
+        //   1. 从 inQueueX_ / inQueueY_ 调用 DeQue<half>() 取出输入
+        //   2. 从 outQueueZ_ 调用 AllocTensor<half>() 申请输出
+        //   3. 调用 AscendC::Add(zLocal, xLocal, yLocal, length_)
+        //   4. 调用 outQueueZ_.EnQue(zLocal)
+        //   5. 调用 inQueueX_.FreeTensor(xLocal) / inQueueY_.FreeTensor(yLocal)
     }
 
-    void CopyOut(uint32_t offset, uint32_t curLen) {
-        // TODO 7: DeQue(z) -> DataCopy(UB -> GM) -> FreeTensor(z)
-        (void)offset;
-        (void)curLen;
+    __aicore__ inline void CopyOut()
+    {
+        // TODO 6:
+        //   1. 从 outQueueZ_ 调用 DeQue<half>() 取出输出
+        //   2. 调用 AscendC::DataCopy(zGm_, zLocal, length_) 搬回 GM
+        //   3. 调用 outQueueZ_.FreeTensor(zLocal)
     }
 
-    TPipe pipe_;
-    TQue<QuePosition::VECIN, 1> inQueueX_;
-    TQue<QuePosition::VECIN, 1> inQueueY_;
-    TQue<QuePosition::VECOUT, 1> outQueueZ_;
-    GlobalTensor<float> xG_;
-    GlobalTensor<float> yG_;
-    GlobalTensor<float> zG_;
-    uint32_t blockLength_ = 0u;
-    uint32_t tileLength_ = 0u;
+private:
+    AscendC::TPipe pipe_;
+    AscendC::TQue<AscendC::QuePosition::VECIN, 1> inQueueX_;
+    AscendC::TQue<AscendC::QuePosition::VECIN, 1> inQueueY_;
+    AscendC::TQue<AscendC::QuePosition::VECOUT, 1> outQueueZ_;
+    AscendC::GlobalTensor<half> xGm_;
+    AscendC::GlobalTensor<half> yGm_;
+    AscendC::GlobalTensor<half> zGm_;
+    uint32_t length_ = 0;
 };
+
+extern "C" __global__ __aicore__ void add_single_custom(GM_ADDR x, GM_ADDR y, GM_ADDR z, uint32_t length)
+{
+    KernelAddSingle op;
+    op.Init(x, y, z, length);
+    op.Process();
+}

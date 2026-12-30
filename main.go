@@ -33,12 +33,13 @@ import (
 var webFS embed.FS
 
 type Server struct {
-	sourceDir string
-	labDir    string
-	mediaDir  string
-	lessons   *LessonStore
-	prog      *ProgressStore
-	sandbox   *Sandbox
+	sourceDir  string
+	labDir     string
+	cannLabDir string
+	mediaDir   string
+	lessons    *LessonStore
+	prog       *ProgressStore
+	sandbox    *Sandbox
 
 	// noSandbox = 只读模式：点「运行测试」直接拒绝，不起容器。
 	// 放在 Server 上是因为 handleRun 也要看它，
@@ -87,6 +88,7 @@ func main() {
 		contentD  = flag.String("content", "content", "课程目录")
 		dataD     = flag.String("data", "data", "数据目录（进度、临时文件）")
 		image     = flag.String("image", "learn-py:3.11", "判题镜像")
+		cannImage = flag.String("cann-image", "cann-cpu-sim:8.5.0", "官方 CANN CPU/camodel 镜像")
 		aiKey     = flag.String("ai-key", os.Getenv("DEEPSEEK_API_KEY"), "AI Key（默认读环境变量）")
 		aiBase    = flag.String("ai-base", envOr("AI_BASE_URL", "https://api.deepseek.com"), "OpenAI 兼容端点")
 		aiModel   = flag.String("ai-model", envOr("AI_MODEL", "deepseek-chat"), "模型名")
@@ -110,12 +112,18 @@ func main() {
 	}
 
 	sbx := NewSandbox(*image, filepath.Join(*dataD, "tmp"), *timeoutS)
+	sbx.CannImage = *cannImage
 	if !*noSandbox {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		if err := sbx.Available(ctx); err != nil {
 			log.Printf("⚠️  判题不可用：%v", err)
 		} else {
 			log.Printf("✅ 判题沙箱就绪（镜像 %s）", *image)
+		}
+		if err := sbx.CannAvailable(ctx); err != nil {
+			log.Printf("⚠️  官方 CANN 引擎不可用：%v", err)
+		} else {
+			log.Printf("✅ 官方 CANN 引擎就绪（镜像 %s）", *cannImage)
 		}
 		cancel()
 
@@ -148,7 +156,10 @@ func main() {
 	}
 
 	s := &Server{lessons: ls, prog: ps, sandbox: sbx, aiCfgPath: cfgPath, cats: cats, chats: chats, noSandbox: *noSandbox}
-	s.setAIState(NewAIClient(cfg.BaseURL, cfg.APIKey, cfg.Model), cfg.KeyCleared)
+	initAI := NewAIClient(cfg.BaseURL, cfg.APIKey, cfg.Model)
+	initAI.ReasoningEffort = cfg.ReasoningEffort
+	initAI.ContextWindow = cfg.ContextWindow
+	s.setAIState(initAI, cfg.KeyCleared)
 	if s.ai.Enabled() {
 		log.Printf("✅ AI 助教已启用：%s @ %s（来源：%s）", cfg.Model, cfg.BaseURL, src)
 	} else {
@@ -177,6 +188,7 @@ func main() {
 	mux.HandleFunc("GET /api/config", s.handleGetConfig)
 	mux.HandleFunc("POST /api/config", s.handleSetConfig)
 	mux.HandleFunc("POST /api/config/test", s.handleTestConfig)
+	mux.HandleFunc("POST /api/config/models", s.handleListModels)
 	mux.HandleFunc("GET /media/{path...}", s.handleMedia)
 
 	sub, _ := fs.Sub(webFS, "web/dist")
@@ -257,16 +269,22 @@ func decode[T any](w http.ResponseWriter, r *http.Request) (T, bool) {
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	sbxErr := "ok"
+	cannErr := "ok"
 	switch {
 	case s.noSandbox:
 		sbxErr = "disabled"
+		cannErr = "disabled"
 	case s.sandbox == nil:
 		sbxErr = "判题沙箱未初始化"
+		cannErr = "判题沙箱未初始化"
 	default:
 		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 		defer cancel()
 		if err := s.sandbox.Available(ctx); err != nil {
 			sbxErr = err.Error()
+		}
+		if err := s.sandbox.CannAvailable(ctx); err != nil {
+			cannErr = err.Error()
 		}
 	}
 	ai := s.getAI()
@@ -280,12 +298,13 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		lessonCount = len(s.lessons.List())
 	}
 	writeJSON(w, 200, map[string]any{
-		"ok":       true,
-		"lessons":  lessonCount,
-		"sandbox":  sbxErr,
-		"ai":       aiEnabled,
-		"ai_model": aiModel,
-		"ai_base":  aiBase,
+		"ok":           true,
+		"lessons":      lessonCount,
+		"sandbox":      sbxErr,
+		"cann_sandbox": cannErr,
+		"ai":           aiEnabled,
+		"ai_model":     aiModel,
+		"ai_base":      aiBase,
 	})
 }
 
@@ -334,7 +353,20 @@ func (s *Server) handleLesson(w http.ResponseWriter, r *http.Request) {
 	// 上次写的代码优先于起始代码；同时仅对已作答过的 Quiz / Review 题回传已解锁解析（未答题目严格剥离）
 	if p := s.prog.Snapshot()[id]; p != nil {
 		if len(p.Code) > 0 {
-			resp["saved"] = p.Code
+			saved := p.Code
+			if raw != nil && raw.Exercise != nil && strings.EqualFold(raw.Exercise.Language, "ascendc") {
+				filtered := make(map[string]string, len(p.Code))
+				for fn, src := range p.Code {
+					if strings.Contains(src, "ascendc_sim.h") || strings.Contains(src, "AscendSim::") {
+						continue
+					}
+					filtered[fn] = src
+				}
+				saved = filtered
+			}
+			if len(saved) > 0 {
+				resp["saved"] = saved
+			}
 		}
 		if raw != nil && len(raw.quiz) > 0 && len(p.Quiz) > 0 {
 			quizRes := map[string]map[string]any{}
@@ -708,19 +740,21 @@ func (s *Server) handleReviewCheck(w http.ResponseWriter, r *http.Request) {
 // ---------------------------------------------------------------------------
 
 type askRequest struct {
-	LessonID      string        `json:"lesson_id"`
-	ContextKind   string        `json:"context_kind"` // "" | "lesson" | "lab" | "source"
-	IncludeLesson *bool         `json:"include_lesson"`
-	Question      string        `json:"question"`
-	History       []ChatMessage `json:"history"`
-	Code          string        `json:"code"`
-	Output        string        `json:"output"`
-	Mode          string        `json:"mode"`
-	SourceRef     string        `json:"source_ref"`
-	SourceSnippet string        `json:"source_snippet"`
+	LessonID        string        `json:"lesson_id"`
+	ContextKind     string        `json:"context_kind"` // "" | "lesson" | "lab" | "source"
+	IncludeLesson   *bool         `json:"include_lesson"`
+	Question        string        `json:"question"`
+	History         []ChatMessage `json:"history"`
+	Code            string        `json:"code"`
+	Output          string        `json:"output"`
+	Mode            string        `json:"mode"`
+	Model           string        `json:"model"`
+	ReasoningEffort string        `json:"reasoning_effort"`
+	SourceRef       string        `json:"source_ref"`
+	SourceSnippet   string        `json:"source_snippet"`
 }
 
-const maxLessonExcerptRunes = 6000
+const maxLessonExcerptRunes = 32000
 
 // buildLessonExcerpt 优先返回完整讲义（<= maxRunes）；
 // 超长时保留标题大纲 + 开头摘要 + 与当前提问关键词最相关的章节片段，避免长课后半段被截盲。
@@ -851,16 +885,16 @@ func (s *Server) buildAskPrompt(in askRequest) string {
 		}
 	}
 	if strings.TrimSpace(in.Code) != "" {
-		b.WriteString("【我写的代码】\n```\n" + truncate(in.Code, 5500) + "\n```\n\n")
+		b.WriteString("【我写的代码】\n```\n" + truncate(in.Code, 32000) + "\n```\n\n")
 	}
 	if strings.TrimSpace(in.Output) != "" {
-		b.WriteString("【运行/测试/910B 诊断输出】\n```\n" + truncate(in.Output, 3500) + "\n```\n\n")
+		b.WriteString("【运行/测试/910B 诊断输出】\n```\n" + truncateHeadTail(in.Output, 16000) + "\n```\n\n")
 	}
 	if in.SourceRef != "" {
-		b.WriteString("【源码引用】" + truncate(in.SourceRef, 300) + "\n")
+		b.WriteString("【源码引用】" + truncate(in.SourceRef, 500) + "\n")
 	}
 	if in.SourceSnippet != "" {
-		b.WriteString("【源码片段】\n" + truncate(in.SourceSnippet, 4500) + "\n")
+		b.WriteString("【源码片段】\n" + truncate(in.SourceSnippet, 16000) + "\n")
 	}
 	q := strings.TrimSpace(in.Question)
 	if q == "" {
@@ -875,7 +909,7 @@ func (s *Server) buildAskPrompt(in askRequest) string {
 			q = "请结合当前课程讲义，提炼核心要点与易错边界。"
 		}
 	}
-	b.WriteString("【我的问题】\n" + truncate(q, 2400))
+	b.WriteString("【我的问题】\n" + truncate(q, 16000))
 	return b.String()
 }
 
@@ -909,12 +943,14 @@ func (s *Server) handleAsk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ans, err := ai.AskWithModeAndHistory(r.Context(), mode, in.History, s.buildAskPrompt(in))
+	opts := AskOptions{Model: in.Model, ReasoningEffort: in.ReasoningEffort}
+	effModel := ai.effectiveModel(opts.Model)
+	ans, err := ai.AskWithOptions(r.Context(), mode, in.History, s.buildAskPrompt(in), opts)
 	if err != nil {
 		writeErr(w, 502, "%v", err)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"answer": ans, "model": ai.Model})
+	writeJSON(w, 200, map[string]any{"answer": ans, "model": effModel})
 }
 
 func (s *Server) handleAskStream(w http.ResponseWriter, r *http.Request) {
@@ -938,6 +974,8 @@ func (s *Server) handleAskStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	opts := AskOptions{Model: in.Model, ReasoningEffort: in.ReasoningEffort}
+	effModel := ai.effectiveModel(opts.Model)
 	prompt := s.buildAskPrompt(in)
 
 	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
@@ -947,14 +985,15 @@ func (s *Server) handleAskStream(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 
 	if err := writeSSE(w, flusher, "meta", map[string]any{
-		"model": ai.Model,
-		"mode":  mode,
+		"model":            effModel,
+		"mode":             mode,
+		"reasoning_effort": ai.effectiveReasoningEffort(opts.ReasoningEffort),
 	}); err != nil {
 		return
 	}
 
 	var writeFailed bool
-	res, err := ai.AskStreamWithHistory(r.Context(), mode, in.History, prompt, func(kind, chunk string) error {
+	res, err := ai.AskStreamWithOptions(r.Context(), mode, in.History, prompt, opts, func(kind, chunk string) error {
 		if chunk == "" {
 			return nil
 		}
@@ -993,10 +1032,12 @@ func (s *Server) handleAskStream(w http.ResponseWriter, r *http.Request) {
 func (s *Server) configView() map[string]any {
 	ai := s.getAI()
 	return map[string]any{
-		"base_url": ai.BaseURL,
-		"model":    ai.Model,
-		"has_key":  ai.Enabled(),
-		"key_hint": MaskKey(ai.APIKey),
+		"base_url":         ai.BaseURL,
+		"model":            ai.Model,
+		"has_key":          ai.Enabled(),
+		"key_hint":         MaskKey(ai.APIKey),
+		"reasoning_effort": ai.ReasoningEffort,
+		"context_window":   normalizeContextWindow(ai.ContextWindow),
 	}
 }
 
@@ -1006,10 +1047,12 @@ func (s *Server) handleGetConfig(w http.ResponseWriter, r *http.Request) {
 
 // applyConfig 把请求体合并到当前配置上：空字段表示"不改"。
 func (s *Server) applyConfig(in struct {
-	BaseURL  string `json:"base_url"`
-	Model    string `json:"model"`
-	APIKey   string `json:"api_key"`
-	ClearKey bool   `json:"clear_key"`
+	BaseURL         string  `json:"base_url"`
+	Model           string  `json:"model"`
+	APIKey          string  `json:"api_key"`
+	ClearKey        bool    `json:"clear_key"`
+	ReasoningEffort *string `json:"reasoning_effort"`
+	ContextWindow   int     `json:"context_window"`
 }) (AIConfig, error) {
 	cur := s.getAI()
 
@@ -1027,6 +1070,24 @@ func (s *Server) applyConfig(in struct {
 		model = m
 	}
 
+	effort := cur.ReasoningEffort
+	if in.ReasoningEffort != nil {
+		norm, err := normalizeReasoningEffort(*in.ReasoningEffort)
+		if err != nil {
+			return AIConfig{}, err
+		}
+		if norm == "none" {
+			effort = ""
+		} else {
+			effort = norm
+		}
+	}
+
+	ctxWin := normalizeContextWindow(cur.ContextWindow)
+	if in.ContextWindow > 0 {
+		ctxWin = normalizeContextWindow(in.ContextWindow)
+	}
+
 	key := cur.APIKey
 	keyCleared := s.getAIKeyCleared()
 	switch {
@@ -1038,7 +1099,14 @@ func (s *Server) applyConfig(in struct {
 		keyCleared = false
 	}
 
-	cfg := AIConfig{BaseURL: base, Model: model, APIKey: key, KeyCleared: keyCleared}
+	cfg := AIConfig{
+		BaseURL:         base,
+		Model:           model,
+		APIKey:          key,
+		KeyCleared:      keyCleared,
+		ReasoningEffort: effort,
+		ContextWindow:   ctxWin,
+	}
 	if cfg.Model == "" {
 		cfg.Model = "deepseek-chat"
 	}
@@ -1053,10 +1121,12 @@ func (s *Server) applyConfig(in struct {
 
 func (s *Server) handleSetConfig(w http.ResponseWriter, r *http.Request) {
 	in, ok := decode[struct {
-		BaseURL  string `json:"base_url"`
-		Model    string `json:"model"`
-		APIKey   string `json:"api_key"`
-		ClearKey bool   `json:"clear_key"`
+		BaseURL         string  `json:"base_url"`
+		Model           string  `json:"model"`
+		APIKey          string  `json:"api_key"`
+		ClearKey        bool    `json:"clear_key"`
+		ReasoningEffort *string `json:"reasoning_effort"`
+		ContextWindow   int     `json:"context_window"`
 	}](w, r)
 	if !ok {
 		return
@@ -1070,11 +1140,14 @@ func (s *Server) handleSetConfig(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "保存配置失败: %v", err)
 		return
 	}
-	s.setAIState(NewAIClient(cfg.BaseURL, cfg.APIKey, cfg.Model), cfg.KeyCleared)
+	cli := NewAIClient(cfg.BaseURL, cfg.APIKey, cfg.Model)
+	cli.ReasoningEffort = cfg.ReasoningEffort
+	cli.ContextWindow = cfg.ContextWindow
+	s.setAIState(cli, cfg.KeyCleared)
 	if cfg.APIKey == "" {
 		log.Printf("⚙️  AI 配置已更新（未设 Key）：%s @ %s", cfg.Model, cfg.BaseURL)
 	} else {
-		log.Printf("⚙️  AI 配置已更新：%s @ %s（key %s）", cfg.Model, cfg.BaseURL, MaskKey(cfg.APIKey))
+		log.Printf("⚙️  AI 配置已更新：%s @ %s（key %s, effort=%s, ctx=%d）", cfg.Model, cfg.BaseURL, MaskKey(cfg.APIKey), cfg.ReasoningEffort, cfg.ContextWindow)
 	}
 	writeJSON(w, 200, s.configView())
 }
@@ -1083,20 +1156,23 @@ func (s *Server) handleSetConfig(w http.ResponseWriter, r *http.Request) {
 // 不至于先保存一个坏配置再说。
 func (s *Server) handleTestConfig(w http.ResponseWriter, r *http.Request) {
 	in, ok := decode[struct {
-		BaseURL string `json:"base_url"`
-		Model   string `json:"model"`
-		APIKey  string `json:"api_key"`
+		BaseURL         string  `json:"base_url"`
+		Model           string  `json:"model"`
+		APIKey          string  `json:"api_key"`
+		ReasoningEffort *string `json:"reasoning_effort"`
 	}](w, r)
 	if !ok {
 		return
 	}
 	// 测试接口不处理 clear_key：走同一套合并逻辑，key 留空 = 用已有的
 	cfg, err := s.applyConfig(struct {
-		BaseURL  string `json:"base_url"`
-		Model    string `json:"model"`
-		APIKey   string `json:"api_key"`
-		ClearKey bool   `json:"clear_key"`
-	}{BaseURL: in.BaseURL, Model: in.Model, APIKey: in.APIKey})
+		BaseURL         string  `json:"base_url"`
+		Model           string  `json:"model"`
+		APIKey          string  `json:"api_key"`
+		ClearKey        bool    `json:"clear_key"`
+		ReasoningEffort *string `json:"reasoning_effort"`
+		ContextWindow   int     `json:"context_window"`
+	}{BaseURL: in.BaseURL, Model: in.Model, APIKey: in.APIKey, ReasoningEffort: in.ReasoningEffort})
 	if err != nil {
 		writeErr(w, 400, "%v", err)
 		return
@@ -1110,6 +1186,7 @@ func (s *Server) handleTestConfig(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	cli := NewAIClient(cfg.BaseURL, cfg.APIKey, cfg.Model)
+	cli.ReasoningEffort = cfg.ReasoningEffort
 	reply, latency, err := cli.Ping(ctx)
 	if err != nil {
 		writeJSON(w, 200, map[string]any{
@@ -1122,6 +1199,40 @@ func (s *Server) handleTestConfig(w http.ResponseWriter, r *http.Request) {
 		"ok": true, "reply": reply, "latency_ms": latency.Milliseconds(),
 		"base_url": cfg.BaseURL, "model": cfg.Model,
 	})
+}
+
+// handleListModels 代理请求上游 /models（表单未填 Key 时沿用已保存 Key）。
+func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
+	in, ok := decode[struct {
+		BaseURL string `json:"base_url"`
+		APIKey  string `json:"api_key"`
+	}](w, r)
+	if !ok {
+		return
+	}
+	cfg, err := s.applyConfig(struct {
+		BaseURL         string  `json:"base_url"`
+		Model           string  `json:"model"`
+		APIKey          string  `json:"api_key"`
+		ClearKey        bool    `json:"clear_key"`
+		ReasoningEffort *string `json:"reasoning_effort"`
+		ContextWindow   int     `json:"context_window"`
+	}{BaseURL: in.BaseURL, APIKey: in.APIKey})
+	if err != nil {
+		writeErr(w, 400, "%v", err)
+		return
+	}
+	if cfg.APIKey == "" {
+		writeJSON(w, 200, map[string]any{"ok": false, "error": "请先填写 API Key 再拉取模型列表", "models": []string{}})
+		return
+	}
+	cli := NewAIClient(cfg.BaseURL, cfg.APIKey, cfg.Model)
+	models, err := cli.ListModels(r.Context())
+	if err != nil {
+		writeJSON(w, 200, map[string]any{"ok": false, "error": err.Error(), "models": []string{}, "base_url": cfg.BaseURL})
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true, "models": models, "base_url": cfg.BaseURL})
 }
 
 // ---------------------------------------------------------------------------

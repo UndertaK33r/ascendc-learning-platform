@@ -2,7 +2,7 @@
   {
     "id": "r1",
     "title": "白板 Tiling 忘记按 32B 向下取整导致 DataCopy 崩溃",
-    "source_ref": "910B UB 192 KiB 容量常量",
+    "source_ref": "[[src:kernel.asc:29-38|910B UB 192 KiB 容量常量]]",
     "scenario": "面试白板题要求给 FP16（2 字节）、双缓冲（buffers=2）、5 个同宽张量（copies=5）计算安全最大 tileElems。找出导致非 32B 对齐访存崩溃的那一行。",
     "start_line": 1,
     "code": "constexpr uint32_t UB_LIMIT = 192u * 1024u;\nuint32_t blockElems = (totalElems + numCores - 1u) / numCores;\nuint32_t tileElems = (UB_LIMIT / (2u * 5u)) / sizeof(half);\nuint32_t tileNum = (blockElems + tileElems - 1u) / tileElems;\nuint32_t lastTile = blockElems - (tileNum - 1u) * tileElems;",
@@ -23,10 +23,10 @@
   {
     "id": "r2",
     "title": "简历口径越级声称未测结论并混算不同优化项收益",
-    "source_ref": "单样例输入规格与口径",
+    "source_ref": "[[src:main.asc:153-160|单样例输入规格与口径]]",
     "scenario": "投递华为/大厂 CANN 算子岗前自审简历项目描述，找出存在“越级声称未测结论”或“把已被否证的参数与有效优化混为一谈”的两行。",
     "start_line": 1,
-    "code": "# 简历项目表述评审\n- 针对 Ascend 910B 分组量化矩阵乘，基于 6 步清单完成架构分析与多组对抗用例精度验证。\n- 独立主导全套 5000 行算子开发，在线上 MoE 生产集群实现端到端 3.2x 吞吐提升。\n- 将调大 stepM 与开启 HalfC 合并归因，共同把 HBM 总访存流量压低 50% 以上。\n- CPU/SIMD 异构并行重划分负载粒度，在同机同数据集对比基线并验证端到端延迟与精度一致性。",
+    "code": "# 简历项目表述评审\n- 针对 Ascend 910B 分组量化矩阵乘，基于 6 步清单完成架构解剖与多组对抗用例精度验证。\n- 独立主导全套 5000 行算子开发，在线上 MoE 生产集群实现端到端 3.2x 吞吐提升。\n- 将调大 stepM 与开启 HalfC 合并归因，共同把 HBM 总访存流量压低 50% 以上。\n- 端侧 libjxl 异构并行重划分负载粒度，在同机同数据集对比基线降低时延 15% 与 10%。",
     "categories": [
       "口径越级与归因混算",
       "32B 对齐缺失",

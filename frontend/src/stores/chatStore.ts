@@ -1,6 +1,6 @@
 import { computed, reactive, ref } from 'vue'
 import { dialog, toast } from 'dou-ui'
-import type { AIMode, ChatEntry, ChatSession } from '@/types'
+import type { AIMode, ChatEntry, ChatSession, ReasoningEffort } from '@/types'
 import { api, askAIStream } from '@/api'
 
 export interface ChatContextState {
@@ -22,6 +22,15 @@ const activeSessionId = ref<string>('')
 const mode = ref<AIMode>('tutor')
 const streaming = ref(false)
 const loaded = ref(false)
+
+const activeModel = ref('')
+const availableModels = ref<string[]>([])
+const loadingModels = ref(false)
+const modelsError = ref('')
+const reasoningEffort = ref<ReasoningEffort>('')
+const contextWindow = ref(131072)
+const hasKey = ref(false)
+const configLoaded = ref(false)
 
 const includeLesson = ref(true)
 const includeCode = ref(true)
@@ -52,23 +61,78 @@ export function useChatStore() {
     () => sessions.value.find((s) => s.id === activeSessionId.value) || null,
   )
 
-  /** 估算即将发送给上游模型的上下文 Token 用量（供 DouChatContextMeter 实时展示） */
-  const estimatedTokens = computed(() => {
-    let chars = 600 // 系统提示基础
+  const contextBreakdown = computed(() => {
+    const sys = 600
+    let history = 0
     const s = activeSession.value
     if (s) {
-      for (const m of s.messages.slice(-32)) {
-        chars += (m.content || '').length
+      for (const m of s.messages.slice(-80)) {
+        history += (m.content || '').length
       }
     }
-    if (includeLesson.value && context.kind === 'lesson' && context.lessonId) chars += 3800
-    if (context.selection) chars += context.selection.text.length
-    else if (includeCode.value && context.code) chars += Math.min(context.code.length, 5500)
-    if (includeOutput.value && context.output) chars += Math.min(context.output.length, 3500)
-    if (context.sourceSnippet) chars += Math.min(context.sourceSnippet.length, 4500)
-    // 中英混排按约 1.8 字符 / token 粗估
-    return Math.round(chars / 1.8)
+    const lesson = includeLesson.value && context.kind === 'lesson' && context.lessonId ? 6500 : 0
+    const code = context.selection
+      ? context.selection.text.length
+      : includeCode.value && context.code
+        ? Math.min(context.code.length, 32000)
+        : 0
+    const output = includeOutput.value && context.output ? Math.min(context.output.length, 16000) : 0
+    const source = context.sourceSnippet ? Math.min(context.sourceSnippet.length, 16000) : 0
+    const toTok = (n: number) => Math.round(n / 1.8)
+    return {
+      history: toTok(history),
+      lesson: toTok(lesson),
+      code: toTok(code),
+      output: toTok(output),
+      source: toTok(source),
+      total: toTok(sys + history + lesson + code + output + source),
+      codeTruncated: !context.selection && includeCode.value && context.code.length > 32000,
+      outputTruncated: includeOutput.value && context.output.length > 16000,
+    }
   })
+
+  const estimatedTokens = computed(() => contextBreakdown.value.total)
+
+  async function loadConfig(force = false) {
+    if (configLoaded.value && !force) return
+    try {
+      const cfg = await api.getConfig()
+      activeModel.value = cfg.model || ''
+      reasoningEffort.value = cfg.reasoning_effort || ''
+      contextWindow.value = cfg.context_window && cfg.context_window > 0 ? cfg.context_window : 131072
+      hasKey.value = !!cfg.has_key
+      configLoaded.value = true
+    } catch {
+      /* ignore */
+    }
+  }
+
+  async function fetchModels(opts?: { baseUrl?: string; apiKey?: string; silent?: boolean }): Promise<string[]> {
+    loadingModels.value = true
+    modelsError.value = ''
+    try {
+      const res = await api.listModels({
+        base_url: opts?.baseUrl,
+        api_key: opts?.apiKey,
+      })
+      if (res.ok) {
+        availableModels.value = res.models || []
+        if (!opts?.silent) {
+          toast.success(`已拉取 ${availableModels.value.length} 个可用模型`)
+        }
+        return availableModels.value
+      }
+      modelsError.value = res.error || '拉取模型列表失败'
+      if (!opts?.silent) toast.warning(modelsError.value)
+      return []
+    } catch (e) {
+      modelsError.value = (e as Error).message
+      if (!opts?.silent) toast.danger(modelsError.value)
+      return []
+    } finally {
+      loadingModels.value = false
+    }
+  }
 
   async function loadSessions(force = false) {
     if (loaded.value && !force) return
@@ -216,7 +280,7 @@ export function useChatStore() {
 
     const historyPayload = session.messages
       .filter((m) => m.content && !m.error)
-      .slice(-32)
+      .slice(-80)
       .map((m) => ({ role: m.role, content: m.content }))
 
     session.messages.push({ role: 'user', content: question, ts: Date.now() })
@@ -224,6 +288,7 @@ export function useChatStore() {
       role: 'assistant',
       content: '',
       thinking: '',
+      model: activeModel.value || undefined,
       mode: mode.value,
       ts: Date.now(),
     })
@@ -249,6 +314,8 @@ export function useChatStore() {
           code: codeToSend,
           output: includeOutput.value ? context.output : '',
           mode: mode.value,
+          model: activeModel.value || undefined,
+          reasoning_effort: reasoningEffort.value || undefined,
           source_ref: context.sourceRef,
           source_snippet: context.sourceSnippet,
         },
@@ -291,11 +358,21 @@ export function useChatStore() {
     activeSession,
     mode,
     streaming,
+    activeModel,
+    availableModels,
+    loadingModels,
+    modelsError,
+    reasoningEffort,
+    contextWindow,
+    hasKey,
     includeLesson,
     includeCode,
     includeOutput,
     context,
+    contextBreakdown,
     estimatedTokens,
+    loadConfig,
+    fetchModels,
     loadSessions,
     updateContext,
     createSession,

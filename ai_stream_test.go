@@ -979,3 +979,110 @@ func TestLabTemplatesLoadRealHighlights(t *testing.T) {
 		}
 	}
 }
+
+func TestListModelsAndFallback(t *testing.T) {
+	// 1. 直接命中 /models，验证去重与排序
+	srv1 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/models" || r.Header.Get("Authorization") != "Bearer sk-test" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"data":[{"id":"gpt-4o"},{"id":"deepseek-reasoner"},{"id":"gpt-4o"},{"id":"deepseek-chat"}]}`)
+	}))
+	defer srv1.Close()
+
+	cli1 := NewAIClient(srv1.URL, "sk-test", "deepseek-chat")
+	got1, err := cli1.ListModels(context.Background())
+	if err != nil {
+		t.Fatalf("ListModels failed: %v", err)
+	}
+	want1 := []string{"deepseek-chat", "deepseek-reasoner", "gpt-4o"}
+	if strings.Join(got1, ",") != strings.Join(want1, ",") {
+		t.Fatalf("ListModels got %v, want %v", got1, want1)
+	}
+
+	// 2. /models 返回 404 时自动回退 /v1/models
+	srv2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/models" {
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, `{"models":["qwen-max",{"id":"qwen-plus"}]}`)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv2.Close()
+
+	cli2 := NewAIClient(srv2.URL, "sk-test", "qwen-max")
+	got2, err := cli2.ListModels(context.Background())
+	if err != nil {
+		t.Fatalf("ListModels fallback failed: %v", err)
+	}
+	want2 := []string{"qwen-max", "qwen-plus"}
+	if strings.Join(got2, ",") != strings.Join(want2, ",") {
+		t.Fatalf("ListModels fallback got %v, want %v", got2, want2)
+	}
+}
+
+func TestReasoningEffortOmitsTemperature(t *testing.T) {
+	var seen map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&seen)
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer srv.Close()
+
+	cli := NewAIClient(srv.URL, "sk-test", "default-model")
+	_, err := cli.AskStreamWithOptions(context.Background(), "tutor", nil, "hi", AskOptions{
+		Model:           "o3-mini",
+		ReasoningEffort: "high",
+	}, nil)
+	if err != nil {
+		t.Fatalf("AskStreamWithOptions failed: %v", err)
+	}
+	if seen["model"] != "o3-mini" || seen["reasoning_effort"] != "high" {
+		t.Fatalf("unexpected payload: %+v", seen)
+	}
+	if _, hasTemp := seen["temperature"]; hasTemp {
+		t.Fatalf("temperature must be omitted when reasoning_effort is set: %+v", seen)
+	}
+}
+
+func TestTruncateHeadTail(t *testing.T) {
+	src := "HEAD_ERR_" + strings.Repeat("x", 400) + "_TAIL_FAIL"
+	out := truncateHeadTail(src, 120)
+	if !strings.HasPrefix(out, "HEAD_ERR_") || !strings.HasSuffix(out, "_TAIL_FAIL") || !strings.Contains(out, "中间省略") {
+		t.Fatalf("unexpected truncateHeadTail output: %q", out)
+	}
+}
+
+func TestHandleListModelsEndpoint(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"data":[{"id":"model-b"},{"id":"model-a"}]}`)
+	}))
+	defer srv.Close()
+
+	s := &Server{ai: NewAIClient(srv.URL, "sk-saved", "model-a")}
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/config/models", s.handleListModels)
+
+	req := httptest.NewRequest("POST", "/api/config/models", strings.NewReader(`{}`))
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+	if w.Code != 200 {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	var resp struct {
+		OK     bool     `json:"ok"`
+		Models []string `json:"models"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode failed: %v", err)
+	}
+	if !resp.OK || strings.Join(resp.Models, ",") != "model-a,model-b" {
+		t.Fatalf("unexpected resp: %+v", resp)
+	}
+}

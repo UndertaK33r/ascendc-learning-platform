@@ -1,29 +1,40 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import type { ChatAttachment, ChatSuggestion } from 'dou-ui'
-import type { AIMode, ChatEntry } from '@/types'
+import type { AIMode, ChatEntry, ReasoningEffort } from '@/types'
 import { useChatStore } from '@/stores/chatStore'
 import {
+  CheckIcon,
+  CloseIcon,
   CodeIcon,
   CpuIcon,
   DownloadIcon,
   EditIcon,
   FileCodeIcon,
   HistoryIcon,
+  MaximizeIcon,
   MoreHorizontalIcon,
+  PanelRightIcon,
   PlusIcon,
+  RefreshIcon,
   SearchIcon,
   ShieldCheckIcon,
   SparklesIcon,
   TrashIcon,
 } from '@dou-ui/icons'
 
-const props = defineProps<{
-  mode: 'page' | 'drawer'
-}>()
+const props = withDefaults(
+  defineProps<{
+    mode: 'page' | 'drawer'
+    docked?: boolean
+  }>(),
+  { docked: true },
+)
 
 const emit = defineEmits<{
   openFullPage: []
+  toggleDock: []
+  close: []
 }>()
 
 const store = useChatStore()
@@ -31,11 +42,25 @@ const draft = ref('')
 const historyFilter = ref<'all' | 'context'>('all')
 const historySearch = ref('')
 const drawerHistoryOpen = ref(false)
+const modelMenuOpen = ref(false)
+const modelSearch = ref('')
+const customModelInput = ref('')
+
+onMounted(() => {
+  store.loadConfig()
+})
 
 const modeOptions = [
   { value: 'tutor', label: '讲解' },
   { value: 'socratic', label: '引导' },
   { value: 'review', label: '审视' },
+]
+
+const effortOptions: Array<{ value: ReasoningEffort; label: string }> = [
+  { value: '', label: '默认' },
+  { value: 'low', label: '低' },
+  { value: 'medium', label: '中' },
+  { value: 'high', label: '高' },
 ]
 
 const isHardwareContext = computed(() => {
@@ -47,54 +72,54 @@ const cardSuggestions = computed<ChatSuggestion[]>(() => {
   if (isHardwareContext.value) {
     return [
       {
-        label: '吃透本课核心机制',
-        description: '结合当前硬件架构讲清底层原理与内存布局',
-        value: '请结合当前课程的底层硬件架构，把最核心的机制讲透，并给一个清晰的工程类比。',
+        label: '拆解本课实现步骤',
+        description: '按硬件约束、API 参数与数据流说明写法',
+        value: '请结合当前课程讲义和硬件约束，按步骤说明核心实现逻辑与容易出错的参数细节。',
         icon: CpuIcon,
       },
       {
-        label: '逐行代码审视排雷',
-        description: '重点排查对齐、容量上限、同步配对与边界缺陷',
-        value: '请逐行审视我当前的代码，重点指出内存对齐、片上容量、同步配对与边界处理的潜在缺陷。',
+        label: '逐行审视当前代码',
+        description: '排查 32B 对齐、片上容量、同步配对与尾块边界',
+        value: '请逐行审视我当前的代码，重点检查 32B 对齐、片上缓冲容量、流水同步配对与尾块边界。',
         icon: ShieldCheckIcon,
       },
       {
-        label: '分块与流水线调优',
-        description: '分析双缓冲掩盖与搬运/计算瓶颈',
-        value: '请分析我当前实现的分块与流水线设计，指出核心瓶颈并给出可落地的优化步骤。',
+        label: '分析访存与流水瓶颈',
+        description: '定位搬运/计算耗时与缓冲复用问题',
+        value: '请分析我当前实现的数据搬运、双缓冲重叠与片上缓冲复用情况，指出主要瓶颈与具体改进步骤。',
         icon: CodeIcon,
       },
       {
-        label: '模拟技术面试深挖',
-        description: '围绕当前知识点生成 3 道追问与答题框架',
-        value: '请扮演系统工程面试官，针对当前主题连续提出 3 道深挖工程细节的追问，并给出高分回答框架。',
+        label: '面试追问演练',
+        description: '围绕当前主题生成 3 道深挖工程细节的问题',
+        value: '请围绕当前课程涉及的硬件约束和代码细节，提出 3 道面试追问并给出要点。',
         icon: SparklesIcon,
       },
     ]
   }
   return [
     {
-      label: '吃透本课核心概念',
-      description: '用清晰类比拆解底层原理与关键权衡',
-      value: '请把当前课程最核心的原理与工程权衡讲透，并举一个贴近生产的例子。',
+      label: '拆解核心原理',
+      description: '直述关键数据结构、公式与边界条件',
+      value: '请直接拆解当前课程的核心原理、关键公式与主要工程权衡。',
       icon: CpuIcon,
     },
     {
       label: '逐行审视当前代码',
       description: '排查逻辑漏洞、边界条件与复杂度隐患',
-      value: '请逐行审视我当前的代码，指出潜在 Bug、边界遗漏和可改进的结构设计。',
+      value: '请逐行审视我当前的代码，指出潜在缺陷、边界遗漏和可改进之处。',
       icon: ShieldCheckIcon,
     },
     {
       label: '性能与复杂度分析',
       description: '定位时间/空间瓶颈并给出优化思路',
-      value: '请分析当前实现的时间与空间复杂度瓶颈，并给出分步优化建议。',
+      value: '请分析当前实现的时间与空间复杂度瓶颈，并给出具体优化建议。',
       icon: CodeIcon,
     },
     {
-      label: '模拟技术面试追问',
-      description: '围绕当前主题生成 3 道深挖追问与答题框架',
-      value: '请扮演资深工程面试官，围绕当前主题提出 3 道深挖追问并给出参考答题框架。',
+      label: '面试追问演练',
+      description: '围绕当前主题生成 3 道深挖问题与要点',
+      value: '请围绕当前主题提出 3 道深挖工程细节的面试追问，并给出答题要点。',
       icon: SparklesIcon,
     },
   ]
@@ -104,7 +129,7 @@ const slashCommands = computed(() => [
   { value: 'review', label: '/审视', description: '逐行审查当前代码与潜在缺陷', icon: ShieldCheckIcon },
   { value: 'perf', label: '/调优', description: '分析性能瓶颈与优化策略', icon: CpuIcon },
   { value: 'edge', label: '/边界', description: '排查边界输入、异常分支与数值精度陷阱', icon: FileCodeIcon },
-  { value: 'interview', label: '/面试', description: '生成 3 道深挖追问与答题框架', icon: SparklesIcon },
+  { value: 'interview', label: '/面试', description: '生成 3 道深挖追问与答题要点', icon: SparklesIcon },
 ])
 
 const filteredSessions = computed(() => {
@@ -116,7 +141,30 @@ const filteredSessions = computed(() => {
     .sort((a, b) => (b.updated_at || 0) - (a.updated_at || 0))
 })
 
-/** 将当前启用的上下文渲染为官方 DouChatAttachments 附件卡片 */
+const filteredModels = computed(() => {
+  const q = modelSearch.value.trim().toLowerCase()
+  const list = store.availableModels.value
+  if (!q) return list
+  return list.filter((id) => id.toLowerCase().includes(q))
+})
+
+const contextTooltip = computed(() => {
+  const bd = store.contextBreakdown.value
+  const parts = [
+    `历史 ${bd.history}`,
+    bd.lesson ? `讲义 ${bd.lesson}` : '',
+    bd.code ? `代码 ${bd.code}${bd.codeTruncated ? '(截断)' : ''}` : '',
+    bd.output ? `输出 ${bd.output}${bd.outputTruncated ? '(头尾保留)' : ''}` : '',
+    bd.source ? `源码 ${bd.source}` : '',
+  ].filter(Boolean)
+  return `估算上下文约 ${bd.total} / ${store.contextWindow.value} tokens（${parts.join(' · ')}）`
+})
+
+const shortModelLabel = computed(() => {
+  const m = store.activeModel.value || '未设模型'
+  return m.length > 22 ? `${m.slice(0, 20)}…` : m
+})
+
 const contextAttachments = computed<ChatAttachment[]>(() => {
   const list: ChatAttachment[] = []
   if (store.includeLesson.value && store.context.kind === 'lesson' && store.context.lessonId) {
@@ -213,11 +261,27 @@ function onSessionAction(action: string | number | undefined, id: string) {
   else if (action === 'export') store.exportSessionMd(id)
   else if (action === 'delete') store.confirmDeleteSession(id)
 }
+
+async function openModelPicker() {
+  modelMenuOpen.value = !modelMenuOpen.value
+  if (modelMenuOpen.value && store.hasKey.value && !store.availableModels.value.length) {
+    await store.fetchModels({ silent: true })
+  }
+}
+
+function pickModel(id: string) {
+  const clean = id.trim()
+  if (!clean) return
+  store.activeModel.value = clean
+  modelMenuOpen.value = false
+  modelSearch.value = ''
+  customModelInput.value = ''
+}
 </script>
 
 <template>
   <div :class="mode === 'page' ? 'chat-page' : 'chat-drawer-wrap'">
-    <!-- Left History Rail (Standalone Full-Page Mode, authentic blocks/chat.vue) -->
+    <!-- Left History Rail (Standalone Full-Page Mode) -->
     <aside v-if="mode === 'page'" class="chat-page-side">
       <DouButton variant="outline" block @click="store.createSession()">
         <template #leading><DouIcon><PlusIcon /></DouIcon></template>
@@ -285,87 +349,70 @@ function onSessionAction(action: string | number | undefined, id: string) {
 
     <!-- Main Chat Area -->
     <main class="chat-page-main">
-      <!-- Chat Header Bar: clean 2-row layout in narrow drawer so title never squishes vertically -->
-      <header v-if="mode === 'drawer'" class="chat-head-drawer">
-        <div class="chat-head-drawer-row">
-          <DouEditable
-            v-if="store.activeSession.value"
-            :model-value="store.activeSession.value.title"
-            placeholder="未命名对话"
-            style="font-weight: 600; font-size: 13.5px; flex: 1 1 auto; min-width: 0;"
-            @update:model-value="(v) => store.activeSession.value && store.renameSession(store.activeSession.value.id, String(v))"
-          />
-          <span v-else style="font-weight: 600; font-size: 13.5px; flex: 1;">新对话</span>
-
-          <DouButton size="xs" variant="outline" style="flex-shrink: 0;" @click="emit('openFullPage')">
-            全屏展开
-          </DouButton>
-        </div>
-
-        <div class="chat-head-drawer-row">
-          <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
-            <DouButton
-              size="xs"
-              :variant="drawerHistoryOpen ? 'soft' : 'outline'"
-              @click="drawerHistoryOpen = !drawerHistoryOpen"
-            >
-              <template #leading><DouIcon><HistoryIcon /></DouIcon></template>
-              历史 ({{ store.sessions.value.length }})
-            </DouButton>
-            <DouButton size="xs" variant="outline" @click="store.createSession()">
-              <template #leading><DouIcon><PlusIcon /></DouIcon></template>
-              新对话
-            </DouButton>
-          </div>
-
-          <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
-            <DouTooltip content="估算本次发往上游模型的上下文 Token 占用（服务端无 max_tokens 截断限制）">
-              <DouChatContextMeter :used="store.estimatedTokens.value" :total="32768" show-label />
-            </DouTooltip>
-            <DouSegmentedControl
-              :model-value="store.mode.value"
-              :options="modeOptions"
-              size="sm"
-              @update:model-value="(v) => (store.mode.value = v as AIMode)"
-            />
-            <DouTooltip content="导出当前对话为 Markdown 笔记">
-              <DouButton size="xs" variant="ghost" aria-label="导出笔记" @click="store.exportSessionMd()">
-                <DouIcon><DownloadIcon /></DouIcon>
+      <!-- Compact Single-Row Header -->
+      <header class="chat-head">
+        <div class="chat-head-left">
+          <template v-if="mode === 'drawer'">
+            <DouTooltip :content="drawerHistoryOpen ? '收起历史' : '切换历史对话'">
+              <DouButton
+                size="xs"
+                :variant="drawerHistoryOpen ? 'soft' : 'ghost'"
+                aria-label="历史对话"
+                @click="drawerHistoryOpen = !drawerHistoryOpen"
+              >
+                <DouIcon><HistoryIcon /></DouIcon>
               </DouButton>
             </DouTooltip>
-          </div>
-        </div>
-      </header>
+            <DouTooltip content="新建对话">
+              <DouButton size="xs" variant="ghost" aria-label="新建对话" @click="store.createSession()">
+                <DouIcon><PlusIcon /></DouIcon>
+              </DouButton>
+            </DouTooltip>
+          </template>
 
-      <header v-else class="chat-head">
-        <div style="display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1;">
           <DouEditable
             v-if="store.activeSession.value"
             :model-value="store.activeSession.value.title"
             placeholder="未命名对话"
-            style="font-weight: 600; font-size: 13.5px; min-width: 0; flex: 1;"
+            style="font-weight: 600; font-size: 13px; min-width: 0; flex: 1;"
             @update:model-value="(v) => store.activeSession.value && store.renameSession(store.activeSession.value.id, String(v))"
           />
-          <span v-else style="font-weight: 600; font-size: 13.5px;">新对话</span>
+          <span v-else style="font-weight: 600; font-size: 13px;">AI 助教</span>
         </div>
 
-        <div style="display: flex; align-items: center; gap: 8px; flex: 0 0 auto;">
-          <DouTooltip content="估算本次发往上游模型的上下文 Token 占用（服务端无 max_tokens 截断限制）">
-            <DouChatContextMeter :used="store.estimatedTokens.value" :total="32768" show-label />
+        <div class="chat-head-right">
+          <DouTooltip :content="contextTooltip">
+            <DouChatContextMeter :used="store.estimatedTokens.value" :total="store.contextWindow.value" show-label />
           </DouTooltip>
 
-          <DouSegmentedControl
-            :model-value="store.mode.value"
-            :options="modeOptions"
-            size="sm"
-            @update:model-value="(v) => (store.mode.value = v as AIMode)"
-          />
-
-          <DouTooltip content="导出当前对话为 Markdown 笔记">
+          <DouTooltip content="导出为 Markdown">
             <DouButton size="xs" variant="ghost" aria-label="导出笔记" @click="store.exportSessionMd()">
               <DouIcon><DownloadIcon /></DouIcon>
             </DouButton>
           </DouTooltip>
+
+          <template v-if="mode === 'drawer'">
+            <DouTooltip :content="props.docked ? '切换为浮层抽屉' : '停靠到右侧并排'">
+              <DouButton
+                size="xs"
+                :variant="props.docked ? 'soft' : 'ghost'"
+                aria-label="切换停靠模式"
+                @click="emit('toggleDock')"
+              >
+                <DouIcon><PanelRightIcon /></DouIcon>
+              </DouButton>
+            </DouTooltip>
+            <DouTooltip content="全屏打开">
+              <DouButton size="xs" variant="ghost" aria-label="全屏展开" @click="emit('openFullPage')">
+                <DouIcon><MaximizeIcon /></DouIcon>
+              </DouButton>
+            </DouTooltip>
+            <DouTooltip content="收起面板 (⌘J)">
+              <DouButton size="xs" variant="ghost" aria-label="关闭" @click="emit('close')">
+                <DouIcon><CloseIcon /></DouIcon>
+              </DouButton>
+            </DouTooltip>
+          </template>
         </div>
       </header>
 
@@ -384,7 +431,7 @@ function onSessionAction(action: string | number | undefined, id: string) {
             ]"
           />
         </div>
-        <div style="max-height: 180px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px;">
+        <div style="max-height: 210px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px;">
           <div
             v-for="s in filteredSessions"
             :key="s.id"
@@ -392,7 +439,10 @@ function onSessionAction(action: string | number | undefined, id: string) {
             :class="{ 'is-current': s.id === store.activeSessionId.value }"
             @click="store.selectSession(s.id); drawerHistoryOpen = false"
           >
-            <span class="hist-title">{{ s.title || '未命名对话' }}</span>
+            <div style="flex: 1; min-width: 0;">
+              <div class="hist-title">{{ s.title || '未命名对话' }}</div>
+              <div class="faint" style="font-size: 10.5px;">{{ s.context_label || '通用' }} · {{ s.messages.length }} 条</div>
+            </div>
             <div style="display: flex; gap: 2px;" @click.stop>
               <DouButton size="xs" variant="ghost" @click="store.promptRenameSession(s.id)">
                 <DouIcon><EditIcon /></DouIcon>
@@ -402,127 +452,174 @@ function onSessionAction(action: string | number | undefined, id: string) {
               </DouButton>
             </div>
           </div>
+          <DouEmpty v-if="!filteredSessions.length" size="sm" title="暂无匹配对话" />
         </div>
       </div>
 
-      <!-- Empty Welcome View (Official chat.vue centered composer + 2-column card suggestions) -->
+      <!-- Empty Welcome View -->
       <div v-if="!store.activeSession.value || !store.activeSession.value.messages.length" class="chat-welcome">
         <div style="text-align: center;">
-          <h2 style="margin: 0 0 6px; font-size: 20px; font-weight: 600;">AI 伴学助教</h2>
-          <p class="muted" style="margin: 0; font-size: 13px;">
-            当前上下文：{{ store.context.label }} · 无输出长度限制 · 对话自动持久化至服务端
+          <h2 style="margin: 0 0 6px; font-size: 18px; font-weight: 600;">AI 学习助教</h2>
+          <p class="muted" style="margin: 0; font-size: 12.5px;">
+            {{ store.context.label }} · 上下文窗口 {{ Math.round(store.contextWindow.value / 1024) }}K
           </p>
-        </div>
-
-        <div style="width: 100%;">
-          <DouChatAttachments
-            v-if="contextAttachments.length"
-            :model-value="contextAttachments"
-            removable
-            style="margin-bottom: 8px;"
-            @update:model-value="onAttachmentsChange"
-          />
-          <DouChatInput
-            v-model="draft"
-            :loading="store.streaming.value"
-            :commands="slashCommands"
-            submit-on="enter"
-            placeholder="直接提问，Enter 发送，Shift+Enter 换行，输入 / 唤起快捷指令…"
-            @submit="submitText"
-            @stop="store.abortStream()"
-            @command="onSlashCommand"
-          />
         </div>
 
         <DouChatSuggestions
           variant="card"
           :columns="mode === 'page' ? 2 : 1"
           :items="cardSuggestions"
-          title="试试这些高频工程提问"
+          title="常用提问"
           style="width: 100%;"
           @select="(v) => submitText(v)"
         />
       </div>
 
       <!-- Active Conversation Thread -->
-      <template v-else>
-        <div class="chat-list-wrap">
-          <DouChatList auto-scroll show-scroll-button style="height: 100%;">
-            <DouChatMessage
-              v-for="(msg, idx) in store.activeSession.value.messages"
-              :key="`${store.activeSession.value.id}-${idx}`"
-              :sender="msg.role === 'user' ? 'user' : 'assistant'"
-              :parts="messageParts(msg, idx === store.activeSession.value.messages.length - 1)"
-              :loading="
-                msg.role === 'assistant' &&
-                store.streaming.value &&
-                idx === store.activeSession.value.messages.length - 1 &&
-                !msg.content &&
-                !msg.thinking
-              "
-              markdown
-              copyable
-            />
+      <div v-else class="chat-list-wrap">
+        <DouChatList auto-scroll show-scroll-button style="height: 100%;">
+          <DouChatMessage
+            v-for="(msg, idx) in store.activeSession.value.messages"
+            :key="`${store.activeSession.value.id}-${idx}`"
+            :sender="msg.role === 'user' ? 'user' : 'assistant'"
+            :parts="messageParts(msg, idx === store.activeSession.value.messages.length - 1)"
+            :loading="
+              msg.role === 'assistant' &&
+              store.streaming.value &&
+              idx === store.activeSession.value.messages.length - 1 &&
+              !msg.content &&
+              !msg.thinking
+            "
+            markdown
+            copyable
+          />
 
-            <div
-              v-if="store.streaming.value && !store.activeSession.value.messages.at(-1)?.content"
-              style="padding: 4px 12px 10px;"
-            >
-              <DouShimmer>正在结合当前课程与代码上下文推演回答…</DouShimmer>
-            </div>
-
-            <div
-              v-if="!store.streaming.value && store.activeSession.value.messages.at(-1)?.truncated"
-              style="padding: 6px 0 12px;"
-            >
-              <DouButton
-                size="xs"
-                variant="outline"
-                tone="primary"
-                @click="submitText('请从上次中断处无缝继续输出剩余内容。')"
-              >
-                模型触达单轮原生上限 · 点击无缝续写
-              </DouButton>
-            </div>
-          </DouChatList>
-        </div>
-
-        <div class="chat-composer-wrap">
-          <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
-            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-              <span class="faint" style="font-size: 11.5px;">附带上下文：</span>
-              <DouCheckTag v-if="store.context.kind === 'lesson'" v-model:checked="store.includeLesson.value" size="sm" tone="primary">
-                本课讲义
-              </DouCheckTag>
-              <DouCheckTag v-if="store.context.code" v-model:checked="store.includeCode.value" size="sm" tone="primary">
-                当前代码
-              </DouCheckTag>
-              <DouCheckTag v-if="store.context.output" v-model:checked="store.includeOutput.value" size="sm" tone="primary">
-                运行输出
-              </DouCheckTag>
-            </div>
+          <div
+            v-if="store.streaming.value && !store.activeSession.value.messages.at(-1)?.content"
+            style="padding: 4px 12px 10px;"
+          >
+            <DouShimmer>正在结合当前上下文生成回复…</DouShimmer>
           </div>
 
-          <DouChatAttachments
-            v-if="contextAttachments.length"
-            :model-value="contextAttachments"
-            removable
-            @update:model-value="onAttachmentsChange"
-          />
+          <div
+            v-if="!store.streaming.value && store.activeSession.value.messages.at(-1)?.truncated"
+            style="padding: 6px 0 12px;"
+          >
+            <DouButton
+              size="xs"
+              variant="outline"
+              tone="primary"
+              @click="submitText('请从上次中断处继续输出剩余内容。')"
+            >
+              触达单轮原生上限 · 点击继续生成
+            </DouButton>
+          </div>
+        </DouChatList>
+      </div>
 
-          <DouChatInput
-            v-model="draft"
+      <!-- Unified Sleek Bottom Composer Dock -->
+      <div class="chat-composer-wrap">
+        <!-- Context toggles + active attachments -->
+        <div class="composer-ctx-row">
+          <div style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap;">
+            <DouCheckTag v-if="store.context.kind === 'lesson'" v-model:checked="store.includeLesson.value" size="sm" tone="primary">
+              讲义
+            </DouCheckTag>
+            <DouCheckTag v-if="store.context.code" v-model:checked="store.includeCode.value" size="sm" tone="primary">
+              代码
+            </DouCheckTag>
+            <DouCheckTag v-if="store.context.output" v-model:checked="store.includeOutput.value" size="sm" tone="primary">
+              输出
+            </DouCheckTag>
+          </div>
+          <DouSegmentedControl
+            :model-value="store.mode.value"
+            :options="modeOptions"
             size="sm"
-            :loading="store.streaming.value"
-            :commands="slashCommands"
-            submit-on="enter"
-            placeholder="继续追问，输入 / 唤起快捷指令…"
-            @submit="submitText"
-            @stop="store.abortStream()"
-            @command="onSlashCommand"
+            @update:model-value="(v) => (store.mode.value = v as AIMode)"
           />
         </div>
-      </template>
+
+        <DouChatAttachments
+          v-if="contextAttachments.length"
+          :model-value="contextAttachments"
+          removable
+          @update:model-value="onAttachmentsChange"
+        />
+
+        <!-- Inline pop-up model switcher -->
+        <div v-if="modelMenuOpen" class="model-pop">
+          <div class="model-pop-head">
+            <DouInput v-model="modelSearch" size="sm" clearable placeholder="搜索已拉取的模型…" style="flex: 1;" />
+            <DouTooltip content="重新拉取上游模型">
+              <DouButton size="xs" variant="outline" :loading="store.loadingModels.value" @click="store.fetchModels()">
+                <DouIcon><RefreshIcon /></DouIcon>
+              </DouButton>
+            </DouTooltip>
+            <DouButton size="xs" variant="ghost" @click="modelMenuOpen = false">
+              <DouIcon><CloseIcon /></DouIcon>
+            </DouButton>
+          </div>
+          <div class="model-pop-list">
+            <button
+              v-for="id in filteredModels"
+              :key="id"
+              type="button"
+              class="model-pop-opt"
+              :class="{ 'is-active': id === store.activeModel.value }"
+              @click="pickModel(id)"
+            >
+              <span class="mono" style="font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ id }}</span>
+              <DouIcon v-if="id === store.activeModel.value" style="flex-shrink: 0; color: var(--dou-color-primary);"><CheckIcon /></DouIcon>
+            </button>
+            <div v-if="!filteredModels.length" class="faint" style="padding: 8px; font-size: 11.5px; text-align: center;">
+              {{ store.modelsError.value || '暂无拉取结果，可在下方手动输入模型名' }}
+            </div>
+          </div>
+          <div class="model-pop-foot">
+            <DouInput
+              v-model="customModelInput"
+              size="sm"
+              placeholder="自定义模型名，回车应用"
+              style="flex: 1;"
+              @keyup.enter="pickModel(customModelInput)"
+            />
+            <DouButton size="xs" variant="solid" :disabled="!customModelInput.trim()" @click="pickModel(customModelInput)">
+              使用
+            </DouButton>
+          </div>
+        </div>
+
+        <DouChatInput
+          v-model="draft"
+          size="sm"
+          :loading="store.streaming.value"
+          :commands="slashCommands"
+          submit-on="enter"
+          placeholder="输入问题，Enter 发送，Shift+Enter 换行，输入 / 查看快捷指令…"
+          @submit="submitText"
+          @stop="store.abortStream()"
+          @command="onSlashCommand"
+        />
+
+        <!-- Bottom Model & Reasoning Effort Toolbar -->
+        <div class="composer-meta-bar">
+          <button type="button" class="model-chip" @click="openModelPicker">
+            <DouIcon style="font-size: 13px;"><CpuIcon /></DouIcon>
+            <span class="mono">{{ shortModelLabel }}</span>
+          </button>
+
+          <div class="effort-wrap">
+            <span class="faint" style="font-size: 11px;">思考</span>
+            <DouSegmentedControl
+              :model-value="store.reasoningEffort.value"
+              :options="effortOptions"
+              size="sm"
+              @update:model-value="(v) => (store.reasoningEffort.value = v as ReasoningEffort)"
+            />
+          </div>
+        </div>
+      </div>
     </main>
   </div>
 </template>
@@ -538,34 +635,33 @@ function onSessionAction(action: string | number | undefined, id: string) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--dou-color-border-subtle);
-  flex: 0 0 auto;
-  flex-wrap: wrap;
-}
-.chat-head-drawer {
-  display: flex;
-  flex-direction: column;
   gap: 8px;
-  padding: 10px 14px;
+  height: 44px;
+  padding: 0 10px 0 12px;
   border-bottom: 1px solid var(--dou-color-border-subtle);
   flex: 0 0 auto;
 }
-.chat-head-drawer-row {
+.chat-head-left {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 4px;
   min-width: 0;
+  flex: 1 1 auto;
+}
+.chat-head-right {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex: 0 0 auto;
 }
 .drawer-hist-panel {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px 14px;
+  padding: 10px 12px;
   border-bottom: 1px solid var(--dou-color-border);
   background-color: var(--dou-color-bg-canvas);
+  flex: 0 0 auto;
 }
 .hist-row {
   display: flex;
@@ -591,5 +687,97 @@ function onSessionAction(action: string | number | undefined, id: string) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.composer-ctx-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.composer-meta-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 2px;
+}
+.model-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 210px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--dou-color-border);
+  background-color: var(--dou-color-bg-canvas);
+  color: var(--dou-color-text-secondary);
+  font-size: 11.5px;
+  cursor: pointer;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  transition: border-color 120ms ease, color 120ms ease;
+}
+.model-chip:hover {
+  border-color: var(--dou-color-primary);
+  color: var(--dou-color-text);
+}
+.effort-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.model-pop {
+  border: 1px solid var(--dou-color-border);
+  border-radius: var(--dou-radius-control);
+  background-color: var(--dou-color-bg-surface);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+  overflow: hidden;
+}
+.model-pop-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px;
+  border-bottom: 1px solid var(--dou-color-border-subtle);
+}
+.model-pop-list {
+  max-height: 180px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  gap: 1px;
+}
+.model-pop-opt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--dou-color-text);
+  padding: 5px 8px;
+  border-radius: 5px;
+  cursor: pointer;
+  text-align: left;
+}
+.model-pop-opt:hover {
+  background-color: color-mix(in oklab, var(--dou-color-text) 6%, transparent);
+}
+.model-pop-opt.is-active {
+  background-color: color-mix(in oklab, var(--dou-color-primary) 12%, transparent);
+  color: var(--dou-color-primary);
+}
+.model-pop-foot {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px;
+  border-top: 1px solid var(--dou-color-border-subtle);
+  background-color: var(--dou-color-bg-canvas);
 }
 </style>

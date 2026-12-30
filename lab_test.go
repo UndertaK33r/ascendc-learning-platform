@@ -158,7 +158,7 @@ func TestSandboxLimitsAndLabValidation(t *testing.T) {
 	if pyLim.Memory != "384m" || pyLim.PidsLimit != "128" || pyLim.Timeout != 20 {
 		t.Fatalf("unexpected python limits: %+v", pyLim)
 	}
-	pyArgs := sbx.buildRunArgs("c1", "/tmp/work", pyLim)
+	pyArgs := sbx.buildRunArgs("c1", "/tmp/work", pyLim, "python")
 	for _, want := range []string{"--network", "none", "--memory", "384m", "--pids-limit", "128", "--cap-drop", "ALL"} {
 		if !slices.Contains(pyArgs, want) {
 			t.Fatalf("python args missing %q: %v", want, pyArgs)
@@ -166,11 +166,11 @@ func TestSandboxLimitsAndLabValidation(t *testing.T) {
 	}
 
 	ascLim := limitsForLanguage("ascendc", sbx.Default)
-	if ascLim.Memory != "768m" || ascLim.PidsLimit != "256" || ascLim.Timeout != 35 {
+	if ascLim.Memory != "2g" || ascLim.PidsLimit != "512" || ascLim.Timeout != 90 {
 		t.Fatalf("unexpected ascendc limits: %+v", ascLim)
 	}
-	ascArgs := sbx.buildRunArgs("c2", "/tmp/work", ascLim)
-	for _, want := range []string{"--network", "none", "--memory", "768m", "--pids-limit", "256", "--label", judgeLabel} {
+	ascArgs := sbx.buildRunArgs("c2", "/tmp/work", ascLim, "ascendc")
+	for _, want := range []string{"--network", "none", "--memory", "2g", "--pids-limit", "512", "--label", judgeLabel, "cann-cpu-sim:8.5.0"} {
 		if !slices.Contains(ascArgs, want) {
 			t.Fatalf("ascendc args missing %q: %v", want, ascArgs)
 		}
@@ -538,4 +538,67 @@ func TestHandleRunPassesTraceThrough(t *testing.T) {
 	if string(got.Trace) != `{"cycles":77,"pipe":"MTE2"}` {
 		t.Fatalf("trace = %q, want expected json", string(got.Trace))
 	}
+}
+
+func TestLabDualModeTemplatesAndValidation(t *testing.T) {
+	t.Run("official cann templates precede legacy templates with default modes", func(t *testing.T) {
+		cannDir := t.TempDir()
+		legacyDir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(cannDir, "c1.cpp"), []byte("// cann\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(cannDir, "templates.json"), []byte(`{"templates":[{"id":"c1","title":"Official 1","filename":"c1.cpp"}]}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(legacyDir, "l1.cpp"), []byte("// legacy\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(legacyDir, "templates.json"), []byte(`{"templates":[{"id":"l1","title":"Legacy 1","filename":"l1.cpp"}]}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		s := &Server{cannLabDir: cannDir, labDir: legacyDir}
+		mux := http.NewServeMux()
+		mux.HandleFunc("GET /api/lab/templates", s.handleLabTemplates)
+
+		req := httptest.NewRequest("GET", "/api/lab/templates", nil)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		if w.Code != 200 {
+			t.Fatalf("status = %d: %s", w.Code, w.Body.String())
+		}
+		var resp struct {
+			Templates []LabTemplate `json:"templates"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("decode failed: %v", err)
+		}
+		if len(resp.Templates) != 2 {
+			t.Fatalf("expected 2 templates, got %d", len(resp.Templates))
+		}
+		if resp.Templates[0].ID != "c1" || resp.Templates[0].Mode != "cann_sim" {
+			t.Fatalf("unexpected first template: %+v", resp.Templates[0])
+		}
+		if resp.Templates[1].ID != "l1" || resp.Templates[1].Mode != "sim_legacy" {
+			t.Fatalf("unexpected second template: %+v", resp.Templates[1])
+		}
+	})
+
+	t.Run("invalid and legacy modes return 400", func(t *testing.T) {
+		s := &Server{
+			noSandbox: false,
+			sandbox:   NewSandbox("learn-py:3.11", t.TempDir(), 20),
+		}
+		mux := http.NewServeMux()
+		mux.HandleFunc("POST /api/lab/run", s.handleLabRun)
+
+		for _, mode := range []string{"bogus_engine", "sim_legacy"} {
+			body := bytes.NewBufferString(`{"code":"int main(){return 0;}","mode":"` + mode + `"}`)
+			req := httptest.NewRequest("POST", "/api/lab/run", body)
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, req)
+			if w.Code != 400 {
+				t.Fatalf("expected 400 for mode %q, got %d: %s", mode, w.Code, w.Body.String())
+			}
+		}
+	})
 }

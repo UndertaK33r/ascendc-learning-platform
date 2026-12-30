@@ -88,6 +88,7 @@ type LabRunResult struct {
 	Stderr        string          `json:"stderr"`
 	DurationMs    int64           `json:"duration_ms"`
 	TimedOut      bool            `json:"timed_out"`
+	Engine        string          `json:"engine,omitempty"`
 	Trace         json.RawMessage `json:"trace,omitempty"`
 	Error         string          `json:"error,omitempty"`
 }
@@ -104,14 +105,14 @@ func limitsForLanguage(lang string, defaultTimeout int) containerLimits {
 		defaultTimeout = 20
 	}
 	if strings.EqualFold(strings.TrimSpace(lang), "ascendc") {
-		timeout := 35
+		timeout := 90
 		if defaultTimeout > timeout {
 			timeout = defaultTimeout
 		}
 		return containerLimits{
-			CPUs:      "1.5",
-			Memory:    "768m",
-			PidsLimit: "256",
+			CPUs:      "2",
+			Memory:    "2g",
+			PidsLimit: "512",
 			Timeout:   timeout,
 		}
 	}
@@ -125,9 +126,11 @@ func limitsForLanguage(lang string, defaultTimeout int) containerLimits {
 
 // Sandbox 一次性容器执行器。
 type Sandbox struct {
-	Image    string
-	WorkRoot string // 宿主机上的临时目录根，必须在 Docker 共享路径内
-	Default  int    // 默认超时秒数
+	Image         string
+	CannImage     string // 官方 CANN 8.5.0 Toolkit 镜像（如 cann-cpu-sim:8.5.0）
+	CannRunnerDir string // 宿主机 sandbox/cann_runner 目录（只读挂载到容器 /opt/cann_runner）
+	WorkRoot      string // 宿主机上的临时目录根，必须在 Docker 共享路径内
+	Default       int    // 默认超时秒数
 }
 
 func NewSandbox(image, workRoot string, def int) *Sandbox {
@@ -139,7 +142,35 @@ func NewSandbox(image, workRoot string, def int) *Sandbox {
 	if abs, err := filepath.Abs(workRoot); err == nil {
 		workRoot = abs
 	}
-	return &Sandbox{Image: image, WorkRoot: workRoot, Default: def}
+	runnerDir := filepath.Join("sandbox", "cann_runner")
+	if abs, err := filepath.Abs(runnerDir); err == nil {
+		runnerDir = abs
+	}
+	return &Sandbox{
+		Image:         image,
+		CannImage:     "cann-cpu-sim:8.5.0",
+		CannRunnerDir: runnerDir,
+		WorkRoot:      workRoot,
+		Default:       def,
+	}
+}
+
+// CannAvailable 检查官方 CANN CPU/camodel 镜像是否可用。
+func (s *Sandbox) CannAvailable(ctx context.Context) error {
+	img := s.CannImage
+	if img == "" {
+		img = "cann-cpu-sim:8.5.0"
+	}
+	c, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	if _, err := exec.LookPath("docker"); err != nil {
+		return errors.New("找不到 docker 命令：启动 Docker / Colima 后重试")
+	}
+	out, err := exec.CommandContext(c, "docker", "image", "inspect", img, "--format", "{{.Id}}").CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("官方 CANN 镜像 %s 不存在（先跑 sandbox/build_cann_cpu.sh）: %s", img, strings.TrimSpace(string(out)))
+	}
+	return nil
 }
 
 // Available 检查 docker 是否可用，启动时就检查，别等学生点了运行才发现。
@@ -204,7 +235,7 @@ func (s *Sandbox) RunWithOptions(ctx context.Context, studentFiles map[string]st
 	// 容器名必须唯一：并发跑两个练习时名字撞了，docker 会直接报错。
 	name := uniqueContainerName()
 
-	args := s.buildRunArgs(name, dir, lim)
+	args := s.buildRunArgs(name, dir, lim, opts.Language)
 	cmd := exec.CommandContext(cctx, "docker", args...)
 
 	var out, errb limitedBuffer
@@ -253,12 +284,19 @@ func (s *Sandbox) RunWithOptions(ctx context.Context, studentFiles map[string]st
 	return res
 }
 
-func (s *Sandbox) buildRunArgs(name, dir string, lim containerLimits) []string {
+func (s *Sandbox) buildRunArgs(name, dir string, lim containerLimits, lang string) []string {
+	isAscendC := strings.EqualFold(strings.TrimSpace(lang), "ascendc")
 	img := s.Image
 	if img == "" {
 		img = "learn-py:3.11"
 	}
-	return []string{
+	if isAscendC {
+		img = s.CannImage
+		if img == "" {
+			img = "cann-cpu-sim:8.5.0"
+		}
+	}
+	args := []string{
 		"run", "--rm",
 		"--name", name,
 		"--label", judgeLabel,
@@ -273,10 +311,22 @@ func (s *Sandbox) buildRunArgs(name, dir string, lim containerLimits) []string {
 		"-e", "OPENBLAS_NUM_THREADS=1",
 		"-e", "TMPDIR=/work/.tmp",
 		"-v", dir + ":/work",
+	}
+	if isAscendC {
+		runnerDir := s.CannRunnerDir
+		if runnerDir == "" {
+			runnerDir = filepath.Join("sandbox", "cann_runner")
+		}
+		if absRunner, err := filepath.Abs(runnerDir); err == nil {
+			args = append(args, "-v", absRunner+":/opt/cann_runner:ro")
+		}
+	}
+	args = append(args,
 		"-w", "/work",
 		img,
 		"python3", "-u", "/work/tests.py",
-	}
+	)
+	return args
 }
 
 func (s *Sandbox) buildLabArgs(name, dir string) []string {
@@ -370,6 +420,128 @@ func (s *Sandbox) RunAscendLab(ctx context.Context, code string) (*LabRunResult,
 		} else {
 			s.forceRemoveContainer(name)
 			res.Error = "启动容器失败: " + runErr.Error()
+			return res, nil
+		}
+	}
+	res.OK = res.CompileOK && res.ExitCode == 0
+	res.Engine = "sim_legacy"
+	return res, nil
+}
+
+func (s *Sandbox) buildCannLabArgs(name, dir, mode string) ([]string, error) {
+	img := s.CannImage
+	if img == "" {
+		img = "cann-cpu-sim:8.5.0"
+	}
+	runnerDir := s.CannRunnerDir
+	if runnerDir == "" {
+		runnerDir = filepath.Join("sandbox", "cann_runner")
+	}
+	absRunner, err := filepath.Abs(runnerDir)
+	if err != nil {
+		return nil, fmt.Errorf("解析 cann_runner 路径失败: %w", err)
+	}
+	return []string{
+		"run", "--rm",
+		"--name", name,
+		"--label", judgeLabel,
+		"--network", "none",
+		"--memory", "2g", "--memory-swap", "2g",
+		"--cpus", "2",
+		"--pids-limit", "512",
+		"--cap-drop", "ALL",
+		"--security-opt", "no-new-privileges",
+		"-v", dir + ":/work",
+		"-v", absRunner + ":/opt/cann_runner:ro",
+		"-w", "/work",
+		img,
+		"python3", "-u", "/opt/cann_runner/cann_lab_runner.py",
+		"--mode", mode,
+		"--src", "/work/lab.cpp",
+	}, nil
+}
+
+// RunCannLab 在官方 CANN 8.5.0 隔离容器内运行 Ascend C 代码：
+//   - mode == "cann_cpu": tikicpulib::Ascend910B1 CPU 孪生调试
+//   - mode == "cann_sim": bisheng/ccec 编译 + Ascend910B1 camodel + msprof op simulator
+func (s *Sandbox) RunCannLab(ctx context.Context, code, mode string) (*LabRunResult, error) {
+	if strings.TrimSpace(code) == "" {
+		return nil, ErrLabCodeEmpty
+	}
+	if len(code) > maxLabCodeBytes {
+		return nil, ErrLabCodeTooLarge
+	}
+	mode = strings.ToLower(strings.TrimSpace(mode))
+	if mode != "cann_cpu" && mode != "cann_sim" {
+		return nil, fmt.Errorf("不支持的 CANN 运行模式: %q", mode)
+	}
+
+	timeout := 45
+	if mode == "cann_sim" {
+		timeout = 90
+	}
+	start := time.Now()
+
+	if err := os.MkdirAll(s.WorkRoot, 0o755); err != nil {
+		return nil, fmt.Errorf("创建临时目录失败: %w", err)
+	}
+	dir, err := os.MkdirTemp(s.WorkRoot, "cannlab-")
+	if err != nil {
+		return nil, fmt.Errorf("创建临时目录失败: %w", err)
+	}
+	defer os.RemoveAll(dir)
+
+	if err := os.WriteFile(filepath.Join(dir, "lab.cpp"), []byte(code), 0o644); err != nil {
+		return nil, fmt.Errorf("写入 lab.cpp 失败: %w", err)
+	}
+
+	name := uniqueContainerName()
+	args, err := s.buildCannLabArgs(name, dir, mode)
+	if err != nil {
+		return nil, err
+	}
+
+	cctx, cancel := context.WithTimeout(ctx, time.Duration(timeout)*time.Second)
+	defer cancel()
+
+	cmd := exec.CommandContext(cctx, "docker", args...)
+	var out, errb limitedBuffer
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	runErr := cmd.Run()
+
+	compileOK, compileOut, runStdout, runStderr := parseLabOutput(out.String(), errb.String())
+	var cleanOut string
+	var trace json.RawMessage
+	if compileOK {
+		cleanOut, trace = extractNPUTrace(runStdout)
+	}
+	res := &LabRunResult{
+		CompileOK:     compileOK,
+		CompileOutput: compileOut,
+		Stdout:        cleanOut,
+		Stderr:        runStderr,
+		DurationMs:    time.Since(start).Milliseconds(),
+		Engine:        mode,
+		Trace:         trace,
+	}
+
+	if cctx.Err() != nil {
+		s.forceRemoveContainer(name)
+		if cctx.Err() == context.DeadlineExceeded {
+			res.TimedOut = true
+			res.Error = fmt.Sprintf("超过 %d 秒被强制终止（官方 %s 编译或仿真超时）", timeout, mode)
+		} else {
+			res.Error = "请求已取消，容器已回收"
+		}
+		return res, nil
+	}
+	if runErr != nil {
+		var ee *exec.ExitError
+		if errors.As(runErr, &ee) {
+			res.ExitCode = ee.ExitCode()
+		} else {
+			s.forceRemoveContainer(name)
+			res.Error = "启动 CANN 容器失败: " + runErr.Error()
 			return res, nil
 		}
 	}

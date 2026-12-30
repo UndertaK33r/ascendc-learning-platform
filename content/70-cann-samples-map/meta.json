@@ -1,8 +1,0 @@
-{
-  "id": "70-cann-samples-map",
-  "title": "00｜CANN-Samples 样例仓库结构与学习路线",
-  "order": 70,
-  "category": "CANN-Samples 实战",
-  "tags": ["CANN-Samples", "工程结构", "算子导航", "Ascend C"],
-  "summary": "梳理 CANN 官方样例仓库的目录分布、KernelLaunch 与 FrameworkLaunch 两种工程模式差异，并给出第 71 至 75 课的对应路线。"
-}

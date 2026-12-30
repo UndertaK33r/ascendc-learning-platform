@@ -1,93 +1,56 @@
-#pragma once
-#include "ascendc_sim.h"
-#include <cstdint>
-
-using namespace AscendC;
-
-// CANN-Samples 实战 01：KernelLaunch / TilingData 与 SinhApprox (5 阶泰勒多项式)
-// 目标：计算 y[i] = x[i] + x[i]^3 / 6 + x[i]^5 / 120
+// 第 71 课实战（官方 CANN 8.5.0 / Ascend910B1）：动态 Tiling + 双缓冲 5 阶泰勒 SinhApprox
+// 目标：y[i] = x[i] + x[i]^3 / 6 + x[i]^5 / 120
 // 要求：
-//   1. ComputeSinhTiling 完成按 8 元素 (32B) 对齐的多核切分与 UB 安全上限钳制 (<= 192 KiB)
-//   2. KernelSinhApprox 启用 TQue<VECIN, 2> / TQue<VECOUT, 2> 双缓冲 1 步预取流水
-//   3. 非 32B 对齐尾块必须自动切换 DataCopyPad，严防越界踩踏哨兵
-//   4. 在 UB 内使用 Mul / Muls / Add 组合 5 阶泰勒多项式并插入 PipeBarrier<PIPE_V>()
+//   1. 从 GM tilingGm 读取 SinhTiling { totalLength, tileLength }
+//   2. 使用 TQue<VECIN/VECOUT, 2> 双缓冲与 TBuf<VECCALC>（x2Buf_ / termBuf_）
+//   3. 对齐块使用 DataCopy，非 32B 对齐尾块使用 4 参/3 参 DataCopyPad（防哨兵越界）
+//   4. 向量计算使用 Mul / Muls / Add 与 PipeBarrier<PIPE_V>()
+#include "kernel_operator.h"
 
-struct SinhTilingData {
-    uint32_t totalLength = 0u;
-    uint32_t blockLength = 0u;
-    uint32_t tailBlockLength = 0u;
-    uint32_t tileLength = 0u;
-    uint32_t tileNum = 0u;
-    uint32_t lastTileLength = 0u;
-    uint32_t usedCoreNum = 0u;
+struct SinhTiling {
+    uint32_t totalLength;
+    uint32_t tileLength; // 8 的倍数（32B 对齐）
 };
-
-inline SinhTilingData ComputeSinhTiling(
-    uint32_t totalLength, uint32_t coreNum, uint32_t maxTileElems = 1024u) {
-    SinhTilingData t{};
-    // TODO 1: 按 8 个 float (32B) 为最小粒度计算 blockLength、usedCoreNum、tailBlockLength；
-    //         将 maxTileElems 向下对齐到 8 的倍数并钳制在 UB 安全上限 (如 <= 4096，确保 24 * tileLength <= 192 KiB)；
-    //         计算 tileNum 与 lastTileLength 并返回填充完整的 SinhTilingData。
-    (void)totalLength;
-    (void)coreNum;
-    (void)maxTileElems;
-    return t;
-}
 
 class KernelSinhApprox {
 public:
-    static constexpr uint32_t BUFFER_NUM = 2u;
+    static constexpr uint32_t BUFFER_NUM = 2;
 
-    void Init(float* xGm, float* yGm, const SinhTilingData& tiling) {
-        // TODO 2: 读取 GetBlockIdx()，跳过 bid >= tiling.usedCoreNum 的空闲核；
-        //         计算本核 blockOffset、myLength_（尾核取 tailBlockLength）、myTileNum_、myLastTile_；
-        //         绑定 xG_ / yG_ 并调用 pipe_.InitBuffer 初始化双缓冲队列与两块临时 TBuf (x2Buf_, termBuf_)。
-        (void)xGm;
-        (void)yGm;
-        (void)tiling;
-        tileLength_ = 0u;
-        myLength_ = 0u;
-        myTileNum_ = 0u;
-        myLastTile_ = 0u;
+    __aicore__ inline KernelSinhApprox() {}
+
+    __aicore__ inline void Init(GM_ADDR x, GM_ADDR y, uint32_t totalLength, uint32_t tileLength)
+    {
+        // TODO 1: 使用 GetBlockIdx() / GetBlockNum() 按 8 个 float (32B) 对齐切分本核区间
+        // TODO 2: 绑定 xGm_ / yGm_，调用 pipe_.InitBuffer 分配双缓冲队列与 x2Buf_ / termBuf_
+        (void)x; (void)y; (void)totalLength; (void)tileLength;
+        myLength_ = 0;
+        tileLength_ = 0;
     }
 
-    void Process() {
-        if (myLength_ == 0u || myTileNum_ == 0u) {
+    __aicore__ inline void Process()
+    {
+        if (myLength_ == 0 || tileLength_ == 0) {
             return;
         }
-        // TODO 3: 实现双缓冲 1 步预取循环：
-        //         先调用 CopyIn(0, tileLenOf(0))，循环内若 i + 1 < myTileNum_ 预取下一块，
-        //         再依次执行 Compute(curLen) 与 CopyOut(i * tileLength_, curLen)。
+        // TODO 3: 循环执行 CopyIn -> Compute(x + x^3/6 + x^5/120) -> CopyOut（尾块用 DataCopyPad）
     }
 
 private:
-    void CopyIn(uint32_t offset, uint32_t curLen) {
-        // TODO 4: AllocTensor -> 32B 对齐走 DataCopy，非对齐尾块走 DataCopyPad -> EnQue
-        (void)offset;
-        (void)curLen;
-    }
-
-    void Compute(uint32_t curLen) {
-        // TODO 5: DeQue(x) -> AllocTensor(y) -> 用 Mul/Muls/Add 计算 x + x^3/6 + x^5/120
-        //         -> EnQue(y) -> FreeTensor(x)
-        (void)curLen;
-    }
-
-    void CopyOut(uint32_t offset, uint32_t curLen) {
-        // TODO 6: DeQue(y) -> 32B 对齐走 DataCopy，非对齐尾块走 DataCopyPad -> FreeTensor(y)
-        (void)offset;
-        (void)curLen;
-    }
-
-    TPipe pipe_;
-    TQue<QuePosition::VECIN, BUFFER_NUM> inQueueX_;
-    TQue<QuePosition::VECOUT, BUFFER_NUM> outQueueY_;
-    TBuf<TPosition::VECCALC> x2Buf_;
-    TBuf<TPosition::VECCALC> termBuf_;
-    GlobalTensor<float> xG_;
-    GlobalTensor<float> yG_;
-    uint32_t tileLength_ = 0u;
-    uint32_t myLength_ = 0u;
-    uint32_t myTileNum_ = 0u;
-    uint32_t myLastTile_ = 0u;
+    AscendC::TPipe pipe_;
+    AscendC::TQue<AscendC::QuePosition::VECIN, BUFFER_NUM> inQueueX_;
+    AscendC::TQue<AscendC::QuePosition::VECOUT, BUFFER_NUM> outQueueY_;
+    AscendC::TBuf<AscendC::TPosition::VECCALC> x2Buf_;
+    AscendC::TBuf<AscendC::TPosition::VECCALC> termBuf_;
+    AscendC::GlobalTensor<float> xGm_;
+    AscendC::GlobalTensor<float> yGm_;
+    uint32_t tileLength_ = 0;
+    uint32_t myLength_ = 0;
 };
+
+extern "C" __global__ __aicore__ void sinh_custom(GM_ADDR x, GM_ADDR y, GM_ADDR tilingGm)
+{
+    __gm__ SinhTiling *t = reinterpret_cast<__gm__ SinhTiling *>(tilingGm);
+    KernelSinhApprox op;
+    op.Init(x, y, t->totalLength, t->tileLength);
+    op.Process();
+}

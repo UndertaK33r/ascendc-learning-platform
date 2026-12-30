@@ -1,8 +1,13 @@
 {
   "id": "66-ascendc-debug-and-testing",
-  "title": "06｜算子调试与精度验证：脏内存探针、双门限与边界用例",
-  "order": 66,
-  "category": "CANN 新手成长",
-  "tags": ["CPU 调测", "0xA5 脏内存", "双门限精度", "对抗性测试"],
-  "summary": "介绍 Ascend C 算子的分层调试与正确性验证方法，包括 0xA5 脏内存初始化、CPU 与 NPU 验证分工、双门限精度标准以及六类边界用例。"
+  "title": "06｜算子调试、精度对拍与工程化：CPU 调测、0xA5 脏内存与双门限误差标准",
+  "order": 71,
+  "category": "Ascend C 进阶与工程",
+  "tags": [
+    "CPU 调测",
+    "0xA5 脏内存",
+    "双门限精度",
+    "对抗性测试"
+  ],
+  "summary": "搭建工业级 Ascend C 算子调试与验证体系：0xA5 哨兵抓漏写、CPU/NPU 分工、FP16/BF16 双门限对拍与 6 类对抗性用例。"
 }

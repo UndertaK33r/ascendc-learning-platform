@@ -1,8 +1,14 @@
 {
   "id": "61-ascendc-first-vector-op",
-  "title": "01｜第一个 Ascend C 算子：AddCustom 与三级流水",
+  "title": "01｜最小可运行算子骨架：单核 AddCustom、GM/UB 与 TQue 三级流水",
   "order": 61,
-  "category": "CANN 新手成长",
-  "tags": ["Ascend C", "Vector", "TQue", "流水线", "新手入门"],
-  "summary": "编写第一个可编译运行的 Ascend C 多核向量加法算子，理解 GM 与 UB 两级存储、TPipe 与 TQue 管理机制以及 32B 对齐切分。"
+  "category": "Ascend C 算子实战",
+  "tags": [
+    "Ascend C",
+    "Vector",
+    "TQue",
+    "流水线",
+    "新手入门"
+  ],
+  "summary": "零基础写下第一个可编译运行的 Ascend C 多核向量加法算子：吃透 GM/UB 两级存储、GlobalTensor/LocalTensor、TPipe/TQue 与 32B 对齐规则。"
 }

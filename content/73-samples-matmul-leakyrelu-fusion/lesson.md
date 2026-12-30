@@ -1,74 +1,99 @@
-# 03｜矩阵乘与激活融合：MatmulLeakyReluCustom 的异构协同
+# 08｜AIC 与 AIV 两阶段融合：Cube 矩阵乘接 Vector 后处理
 
-在第 64 课中，我们已经实现了基于 1 AIC 对 2 AIV 环形工作区的 `Matmul + Dequant` 基础协作。本课对照 `CANN-Samples` 中的经典融合样例 `MatmulLeakyReluCustom`，重点关注融合前后的 HBM 流量账本、兼容负斜率的向量化 LeakyReLU 分解方式，以及五级片上存储的完整占用核算。
+在 Ascend 910B 达芬奇架构中，AIC（Cube）擅长高密度矩阵乘，AIV（Vector）擅长逐元素缩放、激活函数、归约和类型转换。实际大模型算子（如 `Matmul + LeakyReLU`、`GroupedMatmulPerTokenQuant`）通常由这两类核心协同完成。
 
-## 1. 从 HBM 带宽账看为什么要融合
-
-在 Transformer FFN 与 MoE 专家层中，矩阵乘后面通常紧接反量化与逐元素激活。如果将 `INT8 Matmul`、`反量化` 和 `LeakyReLU` 拆成独立核函数串行调用，以 `4096 × 4096` 的 `half` 输出为例，整张中间矩阵占 32,768 KiB。分离执行时，第一个核函数需要将这 32,768 KiB 写回 HBM 并退出，Host 再次启动激活核函数后，Vector 又要把刚写出的 32,768 KiB 完整读回 UB。这不仅增加了一次启动延迟，还额外产生了 65,536 KiB 的 HBM 往返流量，并且大矩阵容易冲刷 L2 缓存。
-
-采用 1 AIC 对 2 AIV 融合方案后，计算按 `16 × N` 切分为小 tile，只通过占数 KiB 的 2 槽环形工作区边产边消。AIC 经 `Fixpipe(DEQF16)` 写完当前槽并通知下游后即可推进下一块，两个 AIV 对半分行执行 LeakyReLU，使 MTE2、MTE1、Cube、Fixpipe、Vector 和 MTE3 六条流水能够重叠执行。
-
-![ND→NZ 分形排布转换与 Cube 矩阵乘 Fixpipe(DEQF16) 随路反量化全链路](/media/diagrams/07-nd2nz-fractal-cube.svg)
+本课构建一条完整可运行的两阶段协作链路：
 
 ```text
-  AIC (Cube 核，负责 tile = pair, pair+aicBlocks, ...)
-    GM(A,B) ─MTE2─► L1(A1/B1) ─MTE1─► L0A/L0B ─Mmad─► L0C(INT32 累加)
-                                                        │ Fixpipe(DEQF16 随路反量化)
-                                                        ▼ 写 half 到环形槽 slot (0/1)
-                                             CrossCoreSetFlag<2, PIPE_FIX>(slot)
-                                                │                   │
-       ┌────────────────────────────────────────┘                   └────────────────┐
-       ▼ AIV0 (sub=0, 算 [0, halfRows))                              ▼ AIV1 (sub=1, 算 [halfRows, curRows))
-  CrossCoreWaitFlag<2>(slot)                                  CrossCoreWaitFlag<2>(slot)
-  MTE2 读槽 ─► 立即 CrossCoreSetFlag(slot+2) 还槽             若 rb>=re：补发 CrossCoreSetFlag(slot+2)
-  Vector: Cast(F32)→Relu/Mins/Muls/Add→Cast(F16)─► MTE3 写 GM
+Stage 1 (AIC, cube_mm.cpp):     A[M, K](half) × B[K, N](half) -> wsC[M, N](float, GM workspace)
+Stage 2 (AIV, kernel.cpp):      outY[i] = half_rint(LeakyReLU(wsC[i] * dequantScale, alpha))
 ```
 
-## 2. 用正负分解实现支持负斜率的 LeakyReLU
+判题环境已提供 Stage 1 的真实 AIC Cube 核 `cube_mm.cpp`（与第 07 课相同的 `matmul::MatmulImpl` 实现），你的任务是在 `exercise/kernel.cpp` 中完成 Stage 2 的多核双缓冲 AIV 后融合算子 `matmul_leakyrelu_epilogue_custom`。
 
-LeakyReLU 的定义为：当 $v \ge 0$ 时取 $v$，否则取 $\alpha v$。在不引入逐元素分支和双张量 `Max` 的前提下，可以先把输入拆成非负部分 `pos = max(v, 0)` 和非正部分 `neg = min(v, 0)`，再用四条基础向量指令完成：
+## 一、为什么多阶段算子必须分清 AIC 与 AIV 边界
+
+将 Stage 1 与 Stage 2 串联时，有两个实际约束需要理解清楚：
+
+1. **编译单元分离**：纯 AIC 核依赖 `#define ASCENDC_CUBE_ONLY` 与 `KERNEL_TYPE_AIC_ONLY`；纯 AIV 核运行在 `AIV_MODE` 下使用 `TQue<VECIN/VECOUT>` 与 `Vector` 指令。在官方 CANN 8.5.0 工程中，两者可分别编为独立的 `ascendc_library` 目标，避免核型宏冲突。
+2. **中间 Workspace 带宽与精度**：
+   - 本课的 `wsC` 采用 `float`（FP32，4 字节/元素）保存 Cube 矩阵乘累加结果，避免过早截断为 `half` 损失精度。
+   - AIV 从 `wsC` 读入 `float` 到 UB，先乘 `dequantScale`，再执行支持正/负 `alpha` 的 `LeakyReLU`，最后用 `Cast(..., RoundMode::CAST_RINT)` 转为 `half` 写回输出 `outY`。
+   - 对 `M × N` 个元素而言，中间 `wsC` 写一次、读一次的额外 GM 流量为 `2 × 4 × M × N = 8MN` 字节。后续在「决赛代码解剖」中会看到如何用 Fixpipe `DEQF16`（`HalfC`）在 FP16 路径上将这部分流量压缩一半。
+
+## 二、UB 缓冲账本（输入 `float`，输出 `half`）
+
+与第 03 课相比，本课输入与输出类型不同：输入 `inQueue_` 为 `float`（4 B/元素），输出 `outQueue_` 为 `half`（2 B/元素），临时缓冲 `posBuf_`、`negBuf_` 仍为 `float`（4 B/元素）。在 `BUFFER_NUM = 2` 下，单块 `tileLength = T` 的 UB 总占用为：
+
+| 缓冲成员 | 类型 | 槽数 | 字节数 |
+| :--- | :--- | :--- | :--- |
+| `inQueue_` | `TQue<VECIN, 2>` | 2 | `2 × 4T = 8T` |
+| `outQueue_` | `TQue<VECOUT, 2>` | 2 | `2 × 2T = 4T` |
+| `posBuf_` | `TBuf<VECCALC>` | 1 | `4T` |
+| `negBuf_` | `TBuf<VECCALC>` | 1 | `4T` |
+| 合计 | — | — | `20T`（上限 196,608 B） |
+
+因为输出类型是 `half`（2 B/元素），**多核切分的 32B 对齐粒度应取 16 个元素**（`16 × 2 B = 32 B`，同时也是 `float` 的 `16 × 4 B = 64 B`，两种类型在每核起点上均满足 32B 对齐）。
+
+## 三、AIV 后融合核心计算流程
 
 ```cpp
-Relu(posLocal, vLocal, cnt);            PipeBarrier<PIPE_V>();
-Mins(negLocal, vLocal, 0.0f, cnt);      PipeBarrier<PIPE_V>();
-Muls(negLocal, negLocal, alpha, cnt);   PipeBarrier<PIPE_V>();
-Add(vLocal, posLocal, negLocal, cnt);   PipeBarrier<PIPE_V>();
+__aicore__ inline void Process()
+{
+    if (myLength_ == 0 || tileLength_ == 0) {
+        return;
+    }
+    for (uint32_t off = 0; off < myLength_; off += tileLength_) {
+        uint32_t curLen = (off + tileLength_ > myLength_) ? (myLength_ - off) : tileLength_;
+
+        auto inLocal = inQueue_.AllocTensor<float>();
+        AscendC::DataCopy(inLocal, wsGm_[off], curLen);
+        inQueue_.EnQue(inLocal);
+
+        inLocal = inQueue_.DeQue<float>();
+        auto outLocal = outQueue_.AllocTensor<half>();
+        auto pos = posBuf_.Get<float>();
+        auto neg = negBuf_.Get<float>();
+
+        AscendC::Muls(inLocal, inLocal, dequantScale_, curLen);
+        AscendC::PipeBarrier<PIPE_V>();
+        AscendC::Relu(pos, inLocal, curLen);
+        AscendC::PipeBarrier<PIPE_V>();
+        AscendC::Sub(neg, inLocal, pos, curLen);
+        AscendC::PipeBarrier<PIPE_V>();
+        AscendC::Muls(neg, neg, alpha_, curLen);
+        AscendC::PipeBarrier<PIPE_V>();
+        AscendC::Add(pos, pos, neg, curLen);
+        AscendC::PipeBarrier<PIPE_V>();
+        AscendC::Cast(outLocal, pos, AscendC::RoundMode::CAST_RINT, curLen);
+
+        outQueue_.EnQue(outLocal);
+        inQueue_.FreeTensor(inLocal);
+
+        outLocal = outQueue_.DeQue<half>();
+        AscendC::DataCopy(outGm_[off], outLocal, curLen);
+        outQueue_.FreeTensor(outLocal);
+    }
+}
 ```
 
-对于任意 $\alpha \le 1$，包括正斜率 `0.125`、退化为 ReLU 的 `0.0` 以及负斜率 `-0.25`，该表达式都与 $\max(v, \alpha v)$ 等价。例如当 $v = -8$、$\alpha = -0.25$ 时，得到 `pos = 0`、`neg = -8`、`alpha * neg = +2`，相加输出 `+2`。
+这里有两点值得注意：
 
-## 3. 跨核同步与位编码回顾
+1. **兼容负 `alpha`**：通过 `pos = Relu(x)`、`neg = x - pos`、`pos = pos + alpha * neg`，无论 `alpha` 是 `0.25` 还是 `-0.2` 都能得到正确结果。如果错写成 `Maxs(x, alpha * x)`，在 `alpha < 0` 或 `alpha > 1` 时会算错。
+2. **原地复用 `inLocal` 与 `pos`**：`inLocal` 在 `Sub` 之后不再需要，因此 `Add` 结果可以直接写回 `pos`，节省一块额外的 `TBuf`。
 
-与第 64 课一致，融合实现中仍需遵守三条约束：首先是 `Fixpipe(DEQF16)` 的 `deqScalar` 必须通过 `std::memcpy` 将 `float` 的 IEEE-754 位模式打包进 `uint64_t`，不能直接做整型转换。其次是当 `curRows == 1` 出现空子核 `rb >= re` 时，空子核在 `continue` 之前必须补发 `CrossCoreSetFlag<2, PIPE_MTE2>(slot + FUSION_RING_SLOTS)`，保证 AIC 能收齐两份回执。最后是 `wave >= 2` 覆写旧槽之前需要等待回执，主循环结束后还须排空最后 `min(issued, 2)` 个在途回执。
+## 四、在 Host 侧衔接两阶段启动
 
-![1 AIC : 2 AIV 环形工作区跨核同步协议与单行空子核漏发回执死锁反例](/media/diagrams/08-aic-aiv-ring-sync.svg)
+评测脚本 `tests.py` 中的启动顺序体现了真实两阶段执行：
 
-## 4. 五级片上存储容量明细
+- 在 `tikicpulib` CPU 孪生模式下：先 `SetKernelMode(AIC_MODE)` 启动 `cube_mm_stage(1, a, b, ws, ctBuf)`，再 `SetKernelMode(AIV_MODE)` 启动 `matmul_leakyrelu_epilogue_custom(vecCores, ws, out, etBuf)`。
+- 在 `camodel` 仿真模式下：向同一条 `aclrtStream` 顺序下发 `ACLRT_LAUNCH_KERNEL(cube_mm_stage)` 和 `ACLRT_LAUNCH_KERNEL(matmul_leakyrelu_epilogue_custom)`，Stream 自动保证 Stage 1 写完 `ws` 后 Stage 2 才启动。
 
-当取 `TILE_M = 16`、`TILE_K = 64`、`N = 64` 时，五级片上缓冲的实际占用如下：
+## 五、课后练习指南
 
-| 存储池 | 驻留张量 | 当前占用 | 910B 单核上限 |
-| --- | --- | --- | --- |
-| L1 | `a1` 16×64×1B 与 `b1` 64×64×1B | 5 KiB | 512 KiB |
-| L0A / L0B | `a0` 1 KiB 与 `b0` 4 KiB | 1 KiB / 4 KiB | 64 KiB / 64 KiB |
-| L0C | `c0` 16×64×4B INT32 累加器 | 4 KiB | 256 KiB |
-| UB 每 AIV | `inHalf` 1 KiB、`v/pos/neg` 6 KiB、`outHalf` 1 KiB | 8 KiB | 192 KiB |
+本课练习文件为 `exercise/kernel.cpp`，评测覆盖两组 CPU 孪生用例（`32×32×32, scale=0.5, alpha=0.25, vecCores=2`、`16×16×16, scale=0.25, alpha=-0.2, vecCores=2`）和一组 `camodel` 仿真（`32×32×32`）。请按顺序完成：
 
-## 5. 沙盒关键 API 签名速查
+- `TODO 1`：按 **16 个元素**粒度切分 `[0, totalElements)`（确保 `half` 输出与 `float` 输入均 32B 对齐），处理空核；绑定 `wsGm_`（`float`）和 `outGm_`（`half`）；按 `tileLength_ * sizeof(float)` 与 `tileLength_ * sizeof(half)` 分别初始化队列和 `posBuf_` / `negBuf_`。
+- `TODO 2`：按第三节顺序实现 `DataCopy` → `Muls(dequantScale_)` → `LeakyReLU(alpha_)` → `Cast(half, CAST_RINT)` → `DataCopy`，每步依赖间插入 `PipeBarrier<PIPE_V>()`。
 
-本课练习使用的核心 `ascendc_sim.h` 接口签名如下：
-
-```cpp
-AscendSim::LaunchMixAicAiv(aicBlocks, aicFn, aivFn);
-void Mmad(const LocalTensor<int32_t>& c0, const LocalTensor<int8_t>& a0, const LocalTensor<int8_t>& b0, uint32_t m, uint32_t n, uint32_t k, bool initZero = true);
-void Fixpipe(const GlobalTensor<OutT>& dst, const LocalTensor<int32_t>& c0, uint32_t m, uint32_t n, uint32_t dstStride, QuantMode_t qmode = QuantMode_t::NoQuant, uint64_t deqScalar = 0);
-void Relu(const LocalTensor<T>& dst, const LocalTensor<T>& src, uint32_t count);
-void Mins(const LocalTensor<T>& dst, const LocalTensor<T>& src, S scalar, uint32_t count);
-void Muls(const LocalTensor<T>& dst, const LocalTensor<T>& src, S scalar, uint32_t count);
-void Add(const LocalTensor<T>& dst, const LocalTensor<T>& src0, const LocalTensor<T>& src1, uint32_t count);
-void Cast(const LocalTensor<DstT>& dst, const LocalTensor<SrcT>& src, RoundMode mode, uint32_t count);
-```
-
-## 6. 本课练习
-
-本课练习共 7 条测试。请在 `kernel.cpp` 中补全 `RunMatmulLeakyRelu`，基于 `AscendSim::LaunchMixAicAiv` 连接 AIC 的 `L1 → L0A/L0B → Mmad → Fixpipe(DEQF16)` 与双 AIV 的 `Cast → Relu/Mins/Muls/Add → Cast(CAST_RINT)` 融合路径，并正确实现 2 槽环形回绕等待、空子核补发回执以及循环末尾排空。
+常见错误：一是 `outQueue_` 的 `InitBuffer` 字节数误乘 `sizeof(float)`（虽不溢出但浪费一倍空间）或反过来把 `inQueue_` 误乘 `sizeof(half)`（直接越界）；二是多核按 8 元素切分导致 `half` 输出起始地址只 16B 对齐；三是漏处理负 `alpha`。

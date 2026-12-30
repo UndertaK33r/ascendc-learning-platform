@@ -141,9 +141,20 @@ body,
 /* ---------------------------------------------------------------------------
  * Canvas Staging Area (rounded card surface with clean splitter layout)
  * ------------------------------------------------------------------------- */
+.lp-stage-row {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  width: 100%;
+  overflow: hidden;
+  background-color: var(--dou-color-bg-canvas);
+}
+
 .lp-stage {
   flex: 1 1 auto;
   min-height: 0;
+  min-width: 0;
   width: 100%;
   padding: 10px 12px 12px;
   overflow: hidden;

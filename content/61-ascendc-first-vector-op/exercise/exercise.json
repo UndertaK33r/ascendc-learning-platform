@@ -3,6 +3,6 @@
   "editable": [
     "kernel.cpp"
   ],
-  "timeout_sec": 35,
+  "timeout_sec": 90,
   "entry": "tests.py"
 }

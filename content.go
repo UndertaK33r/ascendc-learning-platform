@@ -339,7 +339,9 @@ var (
 	rePyRunCallS     = regexp.MustCompile(`^\s*run\(\s*'([^']*)'\s*,\s*(.+?)\s*\)\s*$`)
 	rePyTestsTupleD  = regexp.MustCompile(`^\s*\(\s*"([^"]*)"\s*,\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)\s*,?\s*$`)
 	rePyTestsTupleS  = regexp.MustCompile(`^\s*\(\s*'([^']*)'\s*,\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)\s*,?\s*$`)
-	rePyRunCaseCall  = regexp.MustCompile(`run_case\(\s*["']([^"']+)["']`)
+	rePyRunCaseCall      = regexp.MustCompile(`run_case\(\s*["']([^"']+)["']`)
+	reCppOfficialRunCase = regexp.MustCompile(`^\s*ok\s*&=\s*run_case\(\s*"([^"]+)"\s*(?:,\s*([^;)]+))?\)\s*;`)
+	reCppRunCaseSig      = regexp.MustCompile(`static\s+bool\s+run_case\s*\(\s*const\s+char\s*\*\s*\w+\s*,\s*([^)]+)\)`)
 	reCppCaseBranch  = regexp.MustCompile(`(?:else\s+)?if\s*\(\s*cname\s*==\s*"([^"]+)"\s*\)`)
 	reCppUintAssign  = regexp.MustCompile(`\b(?:uint32_t|int32_t|size_t|int|uint64_t)\s+(N|M|K|E|B|T|D|H|S|Bc|Br|blocks|aicBlocks|tileLen|tileM|tileN|tileK|rows|cols|numBlocks|seqLen|batch|headDim)\s*=\s*([0-9]+)[uUlL]*\s*;`)
 	reCppRunCallArgs = regexp.MustCompile(`\brun_[a-zA-Z0-9_]*case\s*\(([^;]+)\);`)
@@ -406,6 +408,47 @@ func extractExerciseCases(testsPy string) []ExerciseCase {
 			if m := rePyTestsTupleS.FindStringSubmatch(ln); m != nil {
 				appendCase(m[1], m[2])
 			}
+		}
+	}
+	if len(out) == 0 {
+		var paramNames []string
+		if sm := reCppRunCaseSig.FindStringSubmatch(norm); sm != nil {
+			for _, part := range strings.Split(sm[1], ",") {
+				toks := strings.Fields(strings.TrimSpace(part))
+				if len(toks) > 0 {
+					paramNames = append(paramNames, strings.TrimLeft(toks[len(toks)-1], "*&"))
+				}
+			}
+		}
+		for _, ln := range lines {
+			m := reCppOfficialRunCase.FindStringSubmatch(ln)
+			if m == nil {
+				continue
+			}
+			name := strings.TrimSpace(m[1])
+			if name == "" {
+				continue
+			}
+			rawArgs := strings.TrimSpace(m[2])
+			key := name + "|" + rawArgs
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			input := ""
+			if rawArgs != "" {
+				args := strings.Split(rawArgs, ",")
+				if len(paramNames) == len(args) {
+					parts := make([]string, 0, len(args))
+					for i, a := range args {
+						parts = append(parts, paramNames[i]+"="+strings.TrimSpace(a))
+					}
+					input = sanitizeCaseInput(strings.Join(parts, ", "))
+				} else {
+					input = sanitizeCaseInput(rawArgs)
+				}
+			}
+			out = append(out, ExerciseCase{Name: name, Input: input})
 		}
 	}
 	return out

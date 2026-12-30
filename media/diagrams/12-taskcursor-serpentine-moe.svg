@@ -1,0 +1,222 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 516" width="880" height="516" role="img" aria-label="MoE 分组路由 ExpertRows 与 TaskCursor 蛇形切分">
+  <defs>
+    <style>
+      .sans { font-family: 'PingFang SC','Hiragino Sans GB','Microsoft YaHei',system-ui,sans-serif; }
+      .mono { font-family: 'SF Mono',Menlo,Consolas,monospace; }
+    </style>
+    <marker id="arrow-purple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#7c3aed"/>
+    </marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#2563eb"/>
+    </marker>
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#0d9488"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#d97706"/>
+    </marker>
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#059669"/>
+    </marker>
+    <filter id="card-shadow" x="-2%" y="-2%" width="104%" height="106%">
+      <feDropShadow dx="0" dy="1" stdDeviation="2" flood-color="#0f172a" flood-opacity="0.04"/>
+    </filter>
+  </defs>
+
+  <!-- Canvas -->
+  <rect x="1" y="1" width="878" height="514" rx="14" fill="#fafbfd" stroke="#e2e8f0" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="28" y="34" class="sans" font-size="16" font-weight="700" fill="#0f172a">MoE 分组路由与 TaskCursor 蛇形遍历：确定性契约与 L2 权重复用</text>
+  <text x="28" y="54" class="sans" font-size="12" fill="#475569">ExpertRows::Load (+MTE2_S) 前缀和、upper_bound 跳空专家、AIC/AIV 防死锁约定与 3×4 蛇形切分</text>
+  <rect x="720" y="18" width="136" height="24" rx="12" fill="#f5f3ff" stroke="#c4b5fd" stroke-width="1"/>
+  <text x="788" y="34" text-anchor="middle" class="mono" font-size="11" font-weight="600" fill="#5b21b6">MoE · TaskCursor</text>
+  <line x1="24" y1="68" x2="856" y2="68" stroke="#e2e8f0" stroke-width="1"/>
+
+  <!-- UPPER LEFT: ExpertRows::Load + upper_bound -->
+  <rect x="24" y="80" width="548" height="196" rx="10" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.2" filter="url(#card-shadow)"/>
+  <text x="38" y="102" class="sans" font-size="12.5" font-weight="700" fill="#0f172a">① ExpertRows::Load (+MTE2_S 同步) 与 upper_bound 自动跳过空专家</text>
+
+  <!-- Step 1: GM groupListType=1 -->
+  <text x="38" y="122" class="mono" font-size="10.5" font-weight="600" fill="#475569">GM groupList (type=1, 计数)</text>
+  <g class="mono" font-size="11" text-anchor="middle">
+    <!-- E0 empty -->
+    <rect x="38" y="128" width="44" height="34" rx="5" fill="#fef2f2" stroke="#fca5a5" stroke-width="1.2" stroke-dasharray="3,2"/>
+    <text x="60" y="142" font-size="9" fill="#991b1b">E0</text>
+    <text x="60" y="156" font-weight="700" fill="#dc2626">0</text>
+    <!-- E1 active -->
+    <rect x="86" y="128" width="46" height="34" rx="5" fill="#eff6ff" stroke="#2563eb" stroke-width="1.2"/>
+    <text x="109" y="142" font-size="9" fill="#1e40af">E1</text>
+    <text x="109" y="156" font-weight="700" fill="#1e40af">140</text>
+    <!-- E2 empty -->
+    <rect x="136" y="128" width="44" height="34" rx="5" fill="#fef2f2" stroke="#fca5a5" stroke-width="1.2" stroke-dasharray="3,2"/>
+    <text x="158" y="142" font-size="9" fill="#991b1b">E2</text>
+    <text x="158" y="156" font-weight="700" fill="#dc2626">0</text>
+    <!-- E3 active -->
+    <rect x="184" y="128" width="46" height="34" rx="5" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.2"/>
+    <text x="207" y="142" font-size="9" fill="#115e59">E3</text>
+    <text x="207" y="156" font-weight="700" fill="#115e59">70</text>
+  </g>
+
+  <!-- Arrow with MTE2_S Barrier -->
+  <line x1="234" y1="145" x2="352" y2="145" stroke="#7c3aed" stroke-width="1.8" marker-end="url(#arrow-purple)"/>
+  <rect x="242" y="118" width="104" height="21" rx="5" fill="#fffbeb" stroke="#d97706" stroke-width="1.2"/>
+  <text x="294" y="132" text-anchor="middle" class="mono" font-size="10" font-weight="700" fill="#92400e">+MTE2_S 屏障</text>
+  <text x="294" y="160" text-anchor="middle" class="sans" font-size="9.5" fill="#5b21b6">DataCopyPad→前缀和</text>
+
+  <!-- Step 2: UB ends[] -->
+  <text x="362" y="122" class="mono" font-size="10.5" font-weight="600" fill="#475569">UB ends[] (就地转为 type=0)</text>
+  <g class="mono" font-size="11" text-anchor="middle">
+    <rect x="362" y="128" width="44" height="34" rx="5" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1"/>
+    <text x="384" y="142" font-size="9" fill="#64748b">E0</text>
+    <text x="384" y="156" font-weight="700" fill="#64748b">0</text>
+    <rect x="410" y="128" width="46" height="34" rx="5" fill="#eff6ff" stroke="#2563eb" stroke-width="1.2"/>
+    <text x="433" y="142" font-size="9" fill="#1e40af">E1</text>
+    <text x="433" y="156" font-weight="700" fill="#1e40af">140</text>
+    <rect x="460" y="128" width="46" height="34" rx="5" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1"/>
+    <text x="483" y="142" font-size="9" fill="#64748b">E2</text>
+    <text x="483" y="156" font-weight="700" fill="#64748b">140</text>
+    <rect x="510" y="128" width="48" height="34" rx="5" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.2"/>
+    <text x="534" y="142" font-size="9" fill="#115e59">E3</text>
+    <text x="534" y="156" font-weight="700" fill="#115e59">210</text>
+  </g>
+
+  <!-- upper_bound Find(row) visual strip -->
+  <rect x="38" y="176" width="520" height="86" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+  <text x="50" y="195" class="sans" font-size="11" font-weight="700" fill="#334155">Find(row) 二分查找（upper_bound：找首个严格满足 ends[e] &gt; row 的专家）</text>
+
+  <!-- Example 1 -->
+  <rect x="50" y="205" width="242" height="46" rx="6" fill="#eff6ff" stroke="#93c5fd" stroke-width="1"/>
+  <text x="60" y="222" class="mono" font-size="10.5" font-weight="700" fill="#1e40af">Find(row = 0):</text>
+  <text x="60" y="240" class="sans" font-size="10" fill="#334155">跳过空 E0 (0&lt;0 假) → 命中 <tspan class="mono" font-weight="700" fill="#1e40af">E1 [0, 140)</tspan></text>
+
+  <!-- Example 2 -->
+  <rect x="304" y="205" width="244" height="46" rx="6" fill="#f0fdfa" stroke="#5eead4" stroke-width="1"/>
+  <text x="314" y="222" class="mono" font-size="10.5" font-weight="700" fill="#115e59">Find(row = 140):</text>
+  <text x="314" y="240" class="sans" font-size="10" fill="#334155">跳过空 E2 (140&lt;140 假) → 命中 <tspan class="mono" font-weight="700" fill="#115e59">E3 [140, 210)</tspan></text>
+
+  <!-- UPPER RIGHT: AIC vs AIV Deadlock Contract -->
+  <rect x="586" y="80" width="270" height="196" rx="10" fill="#fffbeb" stroke="#d97706" stroke-width="1.4" filter="url(#card-shadow)"/>
+  <text x="600" y="102" class="sans" font-size="12.5" font-weight="700" fill="#92400e">② AIC / AIV 确定性防死锁契约</text>
+
+  <rect x="598" y="112" width="246" height="48" rx="7" fill="#eff6ff" stroke="#2563eb" stroke-width="1.1"/>
+  <text x="608" y="129" class="sans" font-size="11" font-weight="700" fill="#1e40af">AIC (Cube) 侧：直读 GM 原始表</text>
+  <text x="608" y="148" class="mono" font-size="10.5" font-weight="700" fill="#1e3a8a">cursor.Init(glGm, ..., s.groupType)</text>
+
+  <rect x="598" y="168" width="246" height="48" rx="7" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.1"/>
+  <text x="608" y="185" class="sans" font-size="11" font-weight="700" fill="#115e59">AIV (Vector) 侧：已就地前缀和</text>
+  <text x="608" y="204" class="mono" font-size="10.5" font-weight="700" fill="#0f766e">cursor.Init(groups.ends, ..., 0u)</text>
+
+  <rect x="598" y="224" width="246" height="42" rx="7" fill="#fef2f2" stroke="#dc2626" stroke-width="1.2"/>
+  <text x="608" y="241" class="sans" font-size="10.5" font-weight="700" fill="#991b1b">防死锁红线：AIV 绝不能传 s.groupType！</text>
+  <text x="608" y="257" class="sans" font-size="10" fill="#7f1d1d">若 type=1 二次累加 → 任务数错位永久挂死</text>
+
+  <!-- LOWER BAND: 3x4 Serpentine Traversal & L2 Reuse -->
+  <rect x="24" y="290" width="832" height="208" rx="10" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.2" filter="url(#card-shadow)"/>
+  <text x="40" y="314" class="sans" font-size="13" font-weight="700" fill="#0f172a">③ 3×4 Tile 网格蛇形遍历（Serpentine Swizzle）与转角 L2 Cache 权重 B 完美复用</text>
+
+  <!-- Column headers -->
+  <g class="mono" font-size="10.5" font-weight="700" text-anchor="middle" fill="#475569">
+    <text x="142" y="336">c0 (权重 B0)</text>
+    <text x="244" y="336">c1 (权重 B1)</text>
+    <text x="346" y="336">c2 (权重 B2)</text>
+    <text x="448" y="336" fill="#92400e">c3 (权重 B3)</text>
+  </g>
+  <!-- Row headers -->
+  <g class="mono" font-size="10.5" font-weight="700" text-anchor="end" fill="#475569">
+    <text x="72" y="366">行 0 →</text>
+    <text x="72" y="416">行 1 ←</text>
+    <text x="72" y="466">行 2 →</text>
+  </g>
+
+  <!-- Row 0 Tiles: c0 -> c1 -> c2 -> c3 -->
+  <g class="mono" text-anchor="middle">
+    <rect x="98" y="344" width="88" height="36" rx="7" fill="#eff6ff" stroke="#2563eb" stroke-width="1.3"/>
+    <text x="142" y="360" font-size="11" font-weight="700" fill="#1e40af">T0</text>
+    <text x="142" y="374" font-size="9.5" fill="#3b82f6">(r0, c0)</text>
+
+    <rect x="200" y="344" width="88" height="36" rx="7" fill="#eff6ff" stroke="#2563eb" stroke-width="1.3"/>
+    <text x="244" y="360" font-size="11" font-weight="700" fill="#1e40af">T1</text>
+    <text x="244" y="374" font-size="9.5" fill="#3b82f6">(r0, c1)</text>
+
+    <rect x="302" y="344" width="88" height="36" rx="7" fill="#eff6ff" stroke="#2563eb" stroke-width="1.3"/>
+    <text x="346" y="360" font-size="11" font-weight="700" fill="#1e40af">T2</text>
+    <text x="346" y="374" font-size="9.5" fill="#3b82f6">(r0, c2)</text>
+
+    <!-- Highlighted Corner T3 -->
+    <rect x="404" y="344" width="88" height="36" rx="7" fill="#fffbeb" stroke="#d97706" stroke-width="2"/>
+    <text x="448" y="360" font-size="11" font-weight="700" fill="#92400e">T3 ★</text>
+    <text x="448" y="374" font-size="9.5" font-weight="600" fill="#b45309">(r0, c3)</text>
+  </g>
+  <!-- Row 0 arrows -->
+  <line x1="186" y1="362" x2="198" y2="362" stroke="#2563eb" stroke-width="1.8" marker-end="url(#arrow-blue)"/>
+  <line x1="288" y1="362" x2="300" y2="362" stroke="#2563eb" stroke-width="1.8" marker-end="url(#arrow-blue)"/>
+  <line x1="390" y1="362" x2="402" y2="362" stroke="#2563eb" stroke-width="1.8" marker-end="url(#arrow-blue)"/>
+
+  <!-- Row 1 Tiles: c3 -> c2 -> c1 -> c0 (Reversed!) -->
+  <g class="mono" text-anchor="middle">
+    <!-- Highlighted Corner T7 -->
+    <rect x="98" y="394" width="88" height="36" rx="7" fill="#ecfdf5" stroke="#059669" stroke-width="2"/>
+    <text x="142" y="410" font-size="11" font-weight="700" fill="#065f46">T7 ★</text>
+    <text x="142" y="424" font-size="9.5" font-weight="600" fill="#047857">(r1, c0)</text>
+
+    <rect x="200" y="394" width="88" height="36" rx="7" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.3"/>
+    <text x="244" y="410" font-size="11" font-weight="700" fill="#115e59">T6</text>
+    <text x="244" y="424" font-size="9.5" fill="#0d9488">(r1, c1)</text>
+
+    <rect x="302" y="394" width="88" height="36" rx="7" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.3"/>
+    <text x="346" y="410" font-size="11" font-weight="700" fill="#115e59">T5</text>
+    <text x="346" y="424" font-size="9.5" fill="#0d9488">(r1, c2)</text>
+
+    <!-- Highlighted Corner T4 -->
+    <rect x="404" y="394" width="88" height="36" rx="7" fill="#fffbeb" stroke="#d97706" stroke-width="2"/>
+    <text x="448" y="410" font-size="11" font-weight="700" fill="#92400e">T4 ★</text>
+    <text x="448" y="424" font-size="9.5" font-weight="600" fill="#b45309">(r1, c3)</text>
+  </g>
+  <!-- Row 1 reverse arrows -->
+  <line x1="404" y1="412" x2="392" y2="412" stroke="#0d9488" stroke-width="1.8" marker-end="url(#arrow-teal)"/>
+  <line x1="302" y1="412" x2="290" y2="412" stroke="#0d9488" stroke-width="1.8" marker-end="url(#arrow-teal)"/>
+  <line x1="200" y1="412" x2="188" y2="412" stroke="#0d9488" stroke-width="1.8" marker-end="url(#arrow-teal)"/>
+
+  <!-- Row 2 Tiles: c0 -> c1 -> c2 -> c3 -->
+  <g class="mono" text-anchor="middle">
+    <!-- Highlighted Corner T8 -->
+    <rect x="98" y="444" width="88" height="36" rx="7" fill="#ecfdf5" stroke="#059669" stroke-width="2"/>
+    <text x="142" y="460" font-size="11" font-weight="700" fill="#065f46">T8 ★</text>
+    <text x="142" y="474" font-size="9.5" font-weight="600" fill="#047857">(r2, c0)</text>
+
+    <rect x="200" y="444" width="88" height="36" rx="7" fill="#eff6ff" stroke="#2563eb" stroke-width="1.3"/>
+    <text x="244" y="460" font-size="11" font-weight="700" fill="#1e40af">T9</text>
+    <text x="244" y="474" font-size="9.5" fill="#3b82f6">(r2, c1)</text>
+
+    <rect x="302" y="444" width="88" height="36" rx="7" fill="#eff6ff" stroke="#2563eb" stroke-width="1.3"/>
+    <text x="346" y="460" font-size="11" font-weight="700" fill="#1e40af">T10</text>
+    <text x="346" y="474" font-size="9.5" fill="#3b82f6">(r2, c2)</text>
+
+    <rect x="404" y="444" width="88" height="36" rx="7" fill="#eff6ff" stroke="#2563eb" stroke-width="1.3"/>
+    <text x="448" y="460" font-size="11" font-weight="700" fill="#1e40af">T11</text>
+    <text x="448" y="474" font-size="9.5" fill="#3b82f6">(r2, c3)</text>
+  </g>
+  <!-- Row 2 arrows -->
+  <line x1="186" y1="462" x2="198" y2="462" stroke="#2563eb" stroke-width="1.8" marker-end="url(#arrow-blue)"/>
+  <line x1="288" y1="462" x2="300" y2="462" stroke="#2563eb" stroke-width="1.8" marker-end="url(#arrow-blue)"/>
+  <line x1="390" y1="462" x2="402" y2="462" stroke="#2563eb" stroke-width="1.8" marker-end="url(#arrow-blue)"/>
+
+  <!-- Serpentine U-turn Right (T3 -> T4) -->
+  <path d="M 492 362 C 516 362, 516 412, 495 412" fill="none" stroke="#d97706" stroke-width="2.4" marker-end="url(#arrow-amber)"/>
+  <!-- Serpentine U-turn Left (T7 -> T8) -->
+  <path d="M 98 412 C 78 412, 78 462, 95 462" fill="none" stroke="#059669" stroke-width="2.4" marker-end="url(#arrow-green)"/>
+
+  <!-- RIGHT EXPLANATION PANEL -->
+  <rect x="528" y="330" width="312" height="34" rx="7" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.1"/>
+  <text x="684" y="351" text-anchor="middle" class="mono" font-size="10.5" font-weight="700" fill="#5b21b6">if (!reuseB &amp;&amp; (ri &amp; 1)) ci = nTiles - 1 - ci;</text>
+
+  <rect x="528" y="374" width="312" height="50" rx="8" fill="#fffbeb" stroke="#d97706" stroke-width="1.2"/>
+  <text x="540" y="394" class="sans" font-size="11.5" font-weight="700" fill="#92400e">★ 右转角 T3(r0,c3) → T4(r1,c3)</text>
+  <text x="540" y="413" class="sans" font-size="10.5" fill="#78350f">连续访问同列 c3，权重 B3 热留 L2 Cache 零重读！</text>
+
+  <rect x="528" y="432" width="312" height="50" rx="8" fill="#ecfdf5" stroke="#059669" stroke-width="1.2"/>
+  <text x="540" y="452" class="sans" font-size="11.5" font-weight="700" fill="#065f46">★ 左转角 T7(r1,c0) → T8(r2,c0)</text>
+  <text x="540" y="471" class="sans" font-size="10.5" fill="#064e3b">连续复用 c0 的权重 B0，避免光栅换行导致 L2 驱逐</text>
+</svg>

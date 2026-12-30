@@ -1,0 +1,96 @@
+{
+  "arch": "Ascend 910B1 (CANN 8.5.0 Official)",
+  "version": "1.0.0",
+  "templates": [
+    {
+      "id": "cann_01_add_custom",
+      "filename": "cann_01_add_custom.cpp",
+      "mode": "cann_sim",
+      "title": "官方 01 · AddCustom 三段流水（双缓冲）",
+      "level": "官方入门",
+      "category": "CANN 8.5.0 真机语法",
+      "tags": ["bisheng", "camodel", "tikicpulib", "TQue", "FP16"],
+      "description": "100% 官方 Ascend C 源码：同一份代码可切换「官方 camodel（bisheng + msprof 真实流水）」与「官方 CPU 孪生（tikicpulib）」。",
+      "highlights": [
+        "真机 kernel_operator.h + TPipe + TQue<VECIN/VECOUT, 2> 双缓冲",
+        "支持一键切换官方 bisheng + Ascend910B1 camodel 与 tikicpulib CPU 孪生",
+        "msprof op simulator 输出真实 DaVinci 指令周期与 Top 热点"
+      ]
+    },
+    {
+      "id": "cann_02_datacopypad_tail",
+      "filename": "cann_02_datacopypad_tail.cpp",
+      "mode": "cann_sim",
+      "title": "官方 02 · DataCopyPad 非 32B 对齐尾块",
+      "level": "官方进阶",
+      "category": "CANN 8.5.0 真机语法",
+      "tags": ["DataCopyPad", "DataCopyExtParams", "尾块对齐", "哨兵校验"],
+      "description": "使用真实 CANN 8.5.0 DataCopyExtParams 与 DataCopyPadExtParams 搬运 100 个 FP16（200B，非 32B 整数倍），并验证末尾 16 个哨兵零踩写。",
+      "highlights": [
+        "真实 4 参数 GM→UB DataCopyPad 与 3 参数 UB→GM DataCopyPad",
+        "非对齐长度 200B 精确写回，末尾 16 个哨兵值逐位未改动",
+        "bisheng 设备侧编译 + camodel 指令级校验"
+      ]
+    },
+    {
+      "id": "cann_03_dequant_rint",
+      "filename": "cann_03_dequant_rint.cpp",
+      "mode": "cann_sim",
+      "title": "官方 03 · INT32 反量化与银行家舍入",
+      "level": "官方量化",
+      "category": "CANN 8.5.0 真机语法",
+      "tags": ["TBuf", "Cast", "CAST_RINT", "PipeBarrier", "Dequant"],
+      "description": "演示大模型量化反量化核心链路：TBuf<VECCALC> 临时缓冲、INT32→FP32 转换、向量乘尺度、PipeBarrier<PIPE_V> 与 CAST_RINT 舍入输出 FP16。",
+      "highlights": [
+        "覆盖 2.5→2、3.5→4、-2.5→-2、-3.5→-4 银行家舍入边界值",
+        "显式 PipeBarrier<PIPE_V> 保护同管线 TBuf 读写依赖",
+        "对比官方 camodel 上 VECTOR 与 MTE2/MTE3 真实耗时占比"
+      ]
+    },
+    {
+      "id": "cann_04_tiling_multicore",
+      "filename": "cann_04_tiling_multicore.cpp",
+      "mode": "cann_sim",
+      "title": "官方 04 · 多核动态 TilingData 下发",
+      "level": "官方多核",
+      "category": "CANN 8.5.0 真机语法",
+      "tags": ["TilingData", "GetBlockIdx", "GetBlockNum", "多核"],
+      "description": "标准 Host/Kernel 分离写法：Host 侧构造 TilingData 结构体拷入 GM，2 个 AIV 核按 GetBlockIdx()/GetBlockNum() 动态切分并完成 512 个 FP16 加法。",
+      "highlights": [
+        "真机一致的 GM Tiling 参数传递模式",
+        "blockDim=2 在 camodel 上并行实测对拍，msprof 默认剖析 core0 真实流水",
+        "可直接迁移至竞赛与工程的算子直调框架"
+      ]
+    },
+    {
+      "id": "cann_05_rmsnorm_reduce",
+      "filename": "cann_05_rmsnorm_reduce.cpp",
+      "mode": "cann_sim",
+      "title": "官方 05 · RMSNorm 两趟 UB 归约",
+      "level": "官方归约",
+      "category": "CANN 8.5.0 真机语法",
+      "tags": ["ReduceSum", "V_S", "S_V", "CAST_RINT", "RMSNorm"],
+      "description": "使用真实 ReduceSum、显式 V_S/S_V 标量同步与牛顿迭代 rsqrt 完成 RMSNorm 归一化，演示 LLM 归一化核心向量算子写法。",
+      "highlights": [
+        "真实 ReduceSum(dst, src, work, count) 硬件归约",
+        "显式 HardEvent::V_S / S_V 保护 Vector→Scalar→Vector 依赖",
+        "FP32 中间累加 + CAST_RINT 银行家舍入输出 FP16"
+      ]
+    },
+    {
+      "id": "cann_06_cube_matmul",
+      "filename": "cann_06_cube_matmul.cpp",
+      "mode": "cann_sim",
+      "title": "官方 06 · 纯 AIC Cube Matmul（MatmulImpl）",
+      "level": "官方矩阵",
+      "category": "CANN 8.5.0 真机语法",
+      "tags": ["MatmulImpl", "ND2NZ", "L0A/L0B/L0C", "MMAD", "Fixpipe"],
+      "description": "基于真实 CANN 8.5.0 matmul::MatmulImpl（ASCENDC_CUBE_ONLY）完成 32×32×32 FP16→FP32 分块矩阵乘，在 camodel 中直接观测真实 Cube 硬件指令。",
+      "highlights": [
+        "真实 TCubeTiling + MatmulImpl 分块（32×32×32，base=16×16×16）",
+        "msprof 真实输出 ND2NZ / LOAD_L1_TO_DST_3DV2 / MMAD / FIX_L0C_TO_DST",
+        "遵循 910B1 真实硬件容量红线（L0C = 128 KiB）"
+      ]
+    }
+  ]
+}

@@ -1,64 +1,142 @@
-# 03｜进阶向量算子：反量化、行归约与广播
+# 05｜多类型转换、行归约 ReduceMax 与 V_S/S_V 跨流水同步
 
-在 INT8 矩阵乘产出 `int32_t` 累加矩阵 `acc[M, N]` 之后，通常需要紧跟反量化步骤将其还原为 `half` 类型，并统计每一行的最大值 `rowMax[M]`：
-
-```text
-  f[r, c]   = Cast_fp32(acc[r, c]) * wScale[c] * xScale[r]
-  rowMax[r] = max_{0 <= c < N} f[r, c]
-  y[r, c]   = Cast_fp16_RINT(f[r, c])
-```
-
-这里三个输入的生命周期并不相同：`wScale[N]` 按列共享，进核后只需搬入一次并常驻 UB；而 `acc` 与 `xScale` 随行块不断轮换。在这种复用策略下，使用 `TBuf<TPosition::VECCALC>` 配合显式硬件事件同步往往比单纯使用 `TQue` 更灵活。
-
-## 1. 显式事件同步如何配对
-
-使用 `TBuf` 后，硬件不再自动维护队列生产消费关系，必须由开发者通过 `SetFlag<HardEvent::A_B>(id)` 通知下游，并由下游调用 `WaitFlag<HardEvent::A_B>(id)` 等待前置操作完成：
+前四课处理的是逐元素运算，输出元素彼此独立且输入输出类型一致。从本课开始进入二维行处理与归约算子。以量化推理中的 `PerTokenDequant` 为例，对输入矩阵 `acc[M, N]`（`int32_t`）、行缩放 `xScale[M]`（`float`）和列缩放 `wScale[N]`（`float`），每行 `r` 需要同时算出两个输出：
 
 ```text
-  循环前：SetFlag<V_MTE2>(0)  SetFlag<MTE3_V>(0)
-
-  ┌────────────┐  MTE2_V(0)  ┌─────────────────────────┐  V_MTE3(0)  ┌────────────┐
-  │ MTE2 搬入  │────────────►│ Vector 反量化 + RowMax  │────────────►│ MTE3 搬出  │
-  │Wait V_MTE2 │◄────────────│ Wait MTE2_V → 算完输入  │◄────────────│Wait V_MTE3 │
-  │DataCopyPad │  V_MTE2(0)  │ Set V_MTE2 → Wait MTE3_V│  MTE3_V(0)  │DataCopyPad │
-  └────────────┘             └─────────────────────────┘             └────────────┘
-
-  循环后：WaitFlag<V_MTE2>(0)  WaitFlag<MTE3_V>(0)
+f[r, c]   = float(acc[r, c]) * wScale[c] * xScale[r]
+rowMax[r] = max_{0 <= c < N} f[r, c]
+y[r, c]   = half_rint(f[r, c])
 ```
 
-配对时要守住两条边界。首先是释放 `V_MTE2` 的时机必须在 `Brcb` 读完 `xsLocal` 且 `Cast` 读完 `accLocal` 之后，否则下一轮 MTE2 搬入的新行可能提前覆盖旧数据，产生写后读竞态。其次是在写入 `yLocal` 和 `rowMaxLocal` 之前，必须先等待 `HardEvent::MTE3_V`，确保上一轮输出搬运已经读完缓冲。
+本课新增四个关键机制：按行切分多核与常驻列向量 `wScale`、不同精度间的 `Cast`（含 `CAST_NONE` 和 `CAST_RINT`）、带 `workLocal` 的官方 5 参数 `ReduceMax`，以及 `Vector` 与 `Scalar` 之间的显式事件同步 `HardEvent::V_S` / `S_V`。
 
-## 2. 行广播、归约与就近偶数舍入
+## 一、输入复用特征与按行切分
 
-![Per-Token 反量化向量流水、Brcb 32B 块行广播扩展与 CAST_RINT 偶舍入](/media/diagrams/06-pertoken-brcb-dequant.svg)
+`wScale[N]` 在所有行之间共享。如果每处理一行都从 GM 重新搬入 `wScale`，会造成 `M` 倍重复读流量。因此在 `Process()` 循环开始前只搬入一次 `wScale`，并保持其在 UB 中常驻直到循环结束再 `FreeTensor`。
 
-首先是 `Brcb(brLocal, xsLocal, repeat)` 行缩放广播。`xScale` 每行只有 1 个 `float`，`Brcb` 每执行 1 次 `repeat` 会从 `xsLocal` 读取 8 个元素，把每个元素复制为一个包含 8 个 `float` 的 32B 块，总共写出 64 个 `float` 即 256 B：
+多核切分按行维度 `M` 均匀分配（本课测试中 `N` 均为 16 的倍数且 `<= 128`，因此每行字节数均为 32B 的倍数）：
 
-```text
-  xsLocal: [ s0, s1, ..., s7 ]
-               │   │   Brcb(brLocal, xsLocal, repeat = (curRows + 7) / 8)
-               ▼   ▼
-  brLocal: [ s0×8 (br[0]) | s1×8 (br[8]) | ... | s7×8 (br[56]) ]
+```cpp
+uint32_t baseRows = M / blkNum;
+uint32_t remRows  = M % blkNum;
+rowStart_ = blkIdx * baseRows + (blkIdx < remRows ? blkIdx : remRows);
+myRows_   = baseRows + (blkIdx < remRows ? 1u : 0u);
+if (myRows_ == 0 || N_ == 0) return;
 ```
 
-广播完成后，对第 `r` 行以 8 列为步长调用 `Mul(fRow[c], fRow[c], brLocal[r * 8u], min(8u, N - c))` 即可完成行缩放。需要特别注意 `repeat` 必须按 `(curRows + 7u) / 8u` 计算；如果误传 `curRows`，输出规模会扩大 8 倍并导致缓冲越界。
+各核单行所需的 UB 缓冲容量（以 `N = 128` 为例）：
 
-其次是 `ReduceMax(reduceTmp, fRow, N)` 行最大值归约。它把长度为 `N` 的 `fRow` 规约结果写入 `reduceTmp.GetValue(0)`，`reduceTmp` 至少应分配 32B。全负数行例如 `[-5, -2, -9]` 应返回 `-2.0f`，不能把初值硬编码为 0；由于 `ReduceMax` 在 `PIPE_V` 异步写入结果，标量侧读取 `.GetValue(0)` 之前应插入 `PipeBarrier<PIPE_ALL>()` 保证可见性。
+| 缓冲对象 | 类型 | 大小 |
+| :--- | :--- | :--- |
+| `inAccQue_` | `TQue<VECIN, 1>` | `128 × 4 B = 512 B` |
+| `inWScaleQue_` | `TQue<VECIN, 1>` | `128 × 4 B = 512 B` |
+| `outYQue_` | `TQue<VECOUT, 1>` | `128 × 2 B = 256 B` |
+| `fBuf_` | `TBuf<VECCALC>` | `128 × 4 B = 512 B` |
+| `redDstBuf_` | `TBuf<VECCALC>` | `32 B`（标量归约结果需 32B 对齐） |
+| `workBuf_` | `TBuf<VECCALC>` | `N × 4 B + 256 B`（归约内部暂存） |
 
-最后是 `Cast(..., RoundMode::CAST_RINT, N)` 转换。FP16 在 `[2048, 4096)` 区间内的可表示步长为 2，仅偶数精确存在。遇到两个相邻偶数的中点时，`CAST_RINT` 会舍入到尾数最低位为偶数的那一侧，例如 `2049` 舍入为 `2048`，`2051` 和 `2053` 均舍入为 `2052`，`-2049` 舍入为 `-2048`，`-2051` 舍入为 `-2052`。
+总占用不足 3 KiB，远低于 192 KiB。
 
-## 3. 单核 UB 容量核算
+## 二、官方 CANN 8.5.0 新增 API 详解
 
-以 `N = 256`、`tileRows = 16` 为例，将行步距向上对齐到 16 个元素即 `pitch = (N + 15u) & ~15u`，可以同时保证 `int32_t`、`float` 和 `half` 三种数据类型每一行的首地址都满足 32B 对齐。各缓冲占用如下：
+### 1. 类型转换 `AscendC::Cast`
 
-| `TBuf<VECCALC>` 缓冲 | 形状与对齐规则 | 字节数 |
-| --- | --- | --- |
-| `accBuf_` / `fBuf_` | `16 × 256 × 4 B` 各 1 块 | `32 KiB` |
-| `yBuf_` | `16 × 256 × 2 B` | `8 KiB` |
-| `wsBuf_` 列缩放常驻 | `256 × 4 B` | `1 KiB` |
-| `xsBuf_` / `brBuf_` / `rowMaxBuf_` / `reduceTmpBuf_` | 按 8 行对齐 | 小于 `1 KiB` |
-| 合计 | 全核 UB 峰值 | 约 `41.7 KiB`，低于 `192 KiB` |
+```cpp
+// int32 -> float（精确/默认舍入）
+AscendC::Cast(fLocal, accLocal, AscendC::RoundMode::CAST_NONE, N_);
 
-## 4. 本课练习
+// float -> half（就近偶数舍入 round-half-to-even）
+AscendC::Cast(yLocal, fLocal, AscendC::RoundMode::CAST_RINT, N_);
+```
 
-本课练习共 7 条测试。请在 `kernel.cpp` 中补全 `KernelPerTokenDequant`，保持 `Init(int32_t* accGm, float* xScaleGm, float* wScaleGm, half* yGm, float* rowMaxGm, uint32_t M, uint32_t N)` 与 `Process()` 签名不变；按行做多核切分并跳过空核，取列步距 `pitch = (N + 15u) & ~15u` 动态计算安全 `tileRows`，确保 UB 不超过 192 KiB；使用显式 `MTE2_V`、`V_MTE2`、`V_MTE3`、`MTE3_V` 同步以及 `DataCopyPad`、`Brcb`、`ReduceMax`、`Cast` 完成反量化与行最大值输出，并在循环结束时回收多余的一对许可。
+第三参数 `RoundMode` 必须显式指定。在量化与反量化场景中，最终输出 `float -> half` 通常要求 `RoundMode::CAST_RINT`（中点向偶数舍入，减少累积偏置）。
+
+### 2. 行级最大值归约 `AscendC::ReduceMax`
+
+官方 Level-2 5 参数原型：
+
+```cpp
+AscendC::ReduceMax(redLocal, fLocal, workLocal, static_cast<int32_t>(N_), false);
+```
+
+参数说明：
+
+- `redLocal`：输出张量，至少预留 32 字节；归约最大值写入 `redLocal[0]`。
+- `fLocal`：待归约输入向量。
+- `workLocal`：与 `fLocal` 同类型的临时工作缓冲（分配 `N_ * sizeof(float) + 256` 足够覆盖本课尺寸）。
+- `count`：类型为 `int32_t`，表示参与归约的有效元素数。
+- `calIndex`：`bool`，传 `false` 表示只计算最大值、不输出索引位置。
+
+### 3. `HardEvent::V_S` 与 `HardEvent::S_V` 跨流水同步
+
+`PipeBarrier<PIPE_V>()` 只对 `Vector` 单元内部的指令排序，**不会阻止 Scalar 核提前读取 UB**。在调用 `redLocal.GetValue(0)` 把归约结果读进标量寄存器之前，必须显式等待 `Vector` 写完：
+
+```cpp
+AscendC::SetFlag<AscendC::HardEvent::V_S>(EVENT_ID0);
+AscendC::WaitFlag<AscendC::HardEvent::V_S>(EVENT_ID0);
+float rmVal = redLocal.GetValue(0);
+rowMaxGm_.SetValue(r, rmVal);
+AscendC::SetFlag<AscendC::HardEvent::S_V>(EVENT_ID0);
+AscendC::WaitFlag<AscendC::HardEvent::S_V>(EVENT_ID0);
+```
+
+后面的 `S_V` 配对确保下一轮 `Vector` 覆盖 `redLocal` 之前，Scalar 已经读完上一轮结果，避免 WAR 冒险。
+
+### 4. 标量读写 `GlobalTensor`
+
+对于每行仅一个元素的 `xScale[r]` 和 `rowMax[r]`，可以直接使用 `GetValue` 与 `SetValue`：
+
+```cpp
+float xs = xScaleGm_.GetValue(r);
+rowMaxGm_.SetValue(r, rmVal);
+```
+
+因为 `rowMaxGm_` 仅在少量行输出场景下用标量写回，本课允许使用 `SetValue`；若是大规模矩阵输出，仍应通过 `DataCopy` / `DataCopyPad` 经由 `MTE3` 写回。
+
+## 三、单行处理完整顺序
+
+```cpp
+for (uint32_t i = 0; i < myRows_; ++i) {
+    uint32_t r = rowStart_ + i;
+    auto accLocal = inAccQue_.AllocTensor<int32_t>();
+    AscendC::DataCopy(accLocal, accGm_[r * N_], N_);
+    inAccQue_.EnQue(accLocal);
+
+    accLocal = inAccQue_.DeQue<int32_t>();
+    auto yLocal = outYQue_.AllocTensor<half>();
+    float xs = xScaleGm_.GetValue(r);
+
+    AscendC::Cast(fLocal, accLocal, AscendC::RoundMode::CAST_NONE, N_);
+    AscendC::PipeBarrier<PIPE_V>();
+    AscendC::Mul(fLocal, fLocal, wLocal, N_);
+    AscendC::PipeBarrier<PIPE_V>();
+    AscendC::Muls(fLocal, fLocal, xs, N_);
+    AscendC::PipeBarrier<PIPE_V>();
+    AscendC::ReduceMax(redLocal, fLocal, workLocal, static_cast<int32_t>(N_), false);
+    AscendC::PipeBarrier<PIPE_V>();
+    AscendC::Cast(yLocal, fLocal, AscendC::RoundMode::CAST_RINT, N_);
+
+    AscendC::SetFlag<AscendC::HardEvent::V_S>(EVENT_ID0);
+    AscendC::WaitFlag<AscendC::HardEvent::V_S>(EVENT_ID0);
+    rowMaxGm_.SetValue(r, redLocal.GetValue(0));
+    AscendC::SetFlag<AscendC::HardEvent::S_V>(EVENT_ID0);
+    AscendC::WaitFlag<AscendC::HardEvent::S_V>(EVENT_ID0);
+
+    outYQue_.EnQue(yLocal);
+    inAccQue_.FreeTensor(accLocal);
+
+    yLocal = outYQue_.DeQue<half>();
+    AscendC::DataCopy(yGm_[r * N_], yLocal, N_);
+    outYQue_.FreeTensor(yLocal);
+}
+```
+
+## 四、课后练习指南
+
+本课练习文件为 `exercise/kernel.cpp`，评测覆盖三组 CPU 孪生用例（`M=4, N=64, cores=2`、`M=8, N=32, cores=1`、`M=2, N=16, cores=4` 含空核）和一组 `camodel` 仿真（`M=4, N=64, cores=2`）。请按顺序完成：
+
+- `TODO 1`：按行均匀切分 `[0, M)`，处理 `myRows_ == 0` 空核。
+- `TODO 2`：绑定五个 `GlobalTensor`（注意 `accGm_`、`yGm_` 长度是 `M_ * N_`），并初始化队列及 `fBuf_`、`redDstBuf_`（至少 32B）、`workBuf_`（`N_ * sizeof(float) + 256`）。
+- `TODO 3`：在循环前搬入一次 `wScale[0..N)`；逐行执行 `Cast(CAST_NONE)` → `Mul(wLocal)` → `Muls(xs)` → `ReduceMax` → `Cast(CAST_RINT)`，并在 `redLocal.GetValue(0)` 前后插入 `V_S` / `S_V` 同步；循环结束后调用 `inWScaleQue_.FreeTensor(wLocal)`。
+
+常见错误：一是忘记给 `ReduceMax` 传 `static_cast<int32_t>(N_)` 与 `workLocal`；二是漏插 `V_S` 导致 `rowMax` 读到旧值或随机初值；三是误将 `wLocal` 的 `FreeTensor` 放进循环内部，导致第 2 行起访问已释放缓冲。

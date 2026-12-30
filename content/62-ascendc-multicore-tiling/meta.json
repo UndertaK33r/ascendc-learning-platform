@@ -1,0 +1,8 @@
+{
+  "id": "62-ascendc-multicore-tiling",
+  "title": "02｜Tiling 结构体与多核切分：32B 对齐分核、空核保护与分块循环",
+  "order": 62,
+  "category": "Ascend C 算子实战",
+  "tags": ["Ascend C", "CANN 8.5.0", "Tiling", "多核切分", "32B对齐"],
+  "summary": "从单核单块平滑过渡到多核分块：学习 Tiling 结构体字拷贝、按 32B 粒度切分多核区间、处理空核以及单核内按 tileLength 循环。"
+}

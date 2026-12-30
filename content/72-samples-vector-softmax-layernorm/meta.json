@@ -1,8 +1,14 @@
 {
   "id": "72-samples-vector-softmax-layernorm",
-  "title": "02｜归约类向量算子：Safe Softmax 与 RMSNorm 两趟归约",
-  "order": 72,
-  "category": "CANN-Samples 实战",
-  "tags": ["CANN-Samples", "RMSNorm", "Softmax", "ReduceSum", "TBuf 复用"],
-  "summary": "以 SoftmaxCustom 和 RMSNorm 为例，分析半精度指数溢出的成因，并掌握两趟 UB 归约、Vector 到 Scalar 同步以及单行临时缓冲复用方法。"
+  "title": "06｜两趟 UB 归约与缓冲复用：Safe Softmax 原理与 RMSNorm",
+  "order": 66,
+  "category": "Ascend C 算子实战",
+  "tags": [
+    "CANN-Samples",
+    "RMSNorm",
+    "Softmax",
+    "ReduceSum",
+    "TBuf 复用"
+  ],
+  "summary": "对标 CANN-Samples 3_lib / 4_best_practices 归约类算子（SoftmaxCustom / LayerNorm / RMSNorm）：剖析 Safe Softmax 防 FP16 上溢机理，掌握两趟 UB 归约、ReduceSum 后 Vector→Scalar 同步与 TBuf 内存复用不爆 192 KiB 的实战方法。"
 }

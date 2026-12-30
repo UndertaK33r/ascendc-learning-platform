@@ -1,85 +1,62 @@
-#pragma once
-#include "ascendc_sim.h"
-#include <cmath>
-#include <cstdint>
-#include <limits>
+// 第 74 课实战（官方 CANN 8.5.0 / Ascend910B1）：FlashAttention 分块 Online Softmax
+// 计算：对每行 r in [0, M)，out[r] = half_rint( Softmax(S[r, 0..validN)) @ V[0..validN, 0..D) )
+//   - 若 causal != 0，validN = min(N, r + 1)（严格跳过右上三角全遮蔽列，避免全 -inf NaN）
+//   - 使用真实 AscendC::ReduceMax / Adds / Exp / ReduceSum / Muls / Add / Cast(CAST_RINT)
+#include "kernel_operator.h"
 
-using namespace AscendC;
+struct AttnTiling {
+    uint32_t M;
+    uint32_t N;      // 16 的倍数
+    uint32_t D;      // 16 的倍数
+    uint32_t Bc;     // 分块宽度（8 的倍数）
+    uint32_t causal; // 0 或 1
+};
 
-// 第 74 课实战：FlashAttentionScore 分块 Online Softmax 与 UB 驻留
-// 输入：
-//   sGm   : float[M, N]   注意力分数矩阵 S（行主序）
-//   vGm   : float[N, D]   值矩阵 V（行主序）
-// 输出：
-//   outGm : half[M, D]    精确 Softmax(S) @ V 的 FP16 输出（CAST_RINT 舍入）
-// 参数：
-//   Bc     : K/V 序列分块宽度（若导致 UB 超限需在 Init 内安全钳制）
-//   causal : 若为 true，第 r 行仅允许关注列 c <= r（右上三角整块跳过，防全 -inf NaN）
 class KernelOnlineSoftmaxAttention {
 public:
-    void Init(const float* sGm, const float* vGm, half* outGm,
-              uint32_t M, uint32_t N, uint32_t D,
-              uint32_t Bc, bool causal) {
-        // TODO 1: 使用 GetBlockIdx() / GetBlockNum() 按行均匀切分 [0, M) 得到本核 rowStart_ 与 myRows_；
-        //         当 M == 0 || N == 0 || D == 0 || myRows_ == 0 时直接返回（空核保护）。
-        (void)sGm;
-        (void)vGm;
-        (void)outGm;
-        (void)Bc;
-        M_ = M;
-        N_ = N;
-        D_ = D;
-        causal_ = causal;
-        myRows_ = 0u;
+    __aicore__ inline KernelOnlineSoftmaxAttention() {}
 
-        // TODO 2: 计算 32B 对齐列步距 dPitch_ = (D + 15u) & ~15u（同时满足 float 与 half 32B 对齐），
-        //         根据 192 KiB UB 红线（建议预算 <= 128 KiB）动态钳制安全块宽 tileBc_ 并计算 bcPitch_，
-        //         绑定 GlobalTensor，并用 pipe_.InitBuffer 分配各 TBuf<TPosition::VECCALC>：
-        //         sBuf_, pBuf_, vBuf_, oBuf_, tmpBuf_, outBuf_, reduceTmpBuf_。
+    __aicore__ inline void Init(GM_ADDR s, GM_ADDR v, GM_ADDR out, const AttnTiling &til)
+    {
+        // TODO 1: 使用 GetBlockIdx() / GetBlockNum() 按行均匀切分 [0, til.M)（含空核保护）
+        // TODO 2: 绑定 GlobalTensor 并分配各 TBuf<VECCALC> / TQue
+        (void)s; (void)v; (void)out;
+        M_ = til.M; N_ = til.N; D_ = til.D; Bc_ = til.Bc; causal_ = til.causal;
+        myRows_ = 0;
     }
 
-    void Process() {
-        if (myRows_ == 0u || N_ == 0u || D_ == 0u) {
+    __aicore__ inline void Process()
+    {
+        if (myRows_ == 0 || N_ == 0 || D_ == 0) {
             return;
         }
-        // TODO 3:
-        //   (a) 发放初始许可：SetFlag<HardEvent::V_MTE2>(EVENT_ID0) 与 SetFlag<HardEvent::MTE3_V>(EVENT_ID0)；
-        //   (b) 遍历本核负责的全局行 r = rowStart_ .. rowStart_ + myRows_ - 1：
-        //       1. 初始化滚动状态 m = -inf, l = 0, Duplicate(oLocal, 0.0f, D_)；
-        //       2. 计算本行可见列数 validN = causal_ ? min(N_, r + 1) : N_（跳过右上三角全遮蔽块）；
-        //       3. 按 tileBc_ 迭代 j = 0, tileBc_, ... < validN，curBc = min(tileBc_, validN - j)：
-        //          - Wait V_MTE2 -> DataCopy/DataCopyPad 搬入 S[r, j..j+curBc) 与 V[j..j+curBc, 0..D) -> Set MTE2_V
-        //          - Wait MTE2_V -> ReduceMax 求 mBlk -> PipeBarrier<PIPE_ALL>() -> 更新 mNew 与 alpha
-        //          - Adds(sLocal, sLocal, -mNew, curBc) -> 逐元素 std::exp 写入 pLocal -> ReduceSum 求 lBlk
-        //          - 若 j > 0 用 Muls(oLocal, oLocal, alpha, D_) 修正旧累加器
-        //          - 累加 Σ_k p_k * V_blk[k] 到 oLocal（Muls + Add）-> 更新 m, l -> Set V_MTE2
-        //       4. 全部块结束后 Wait MTE3_V -> Muls(oLocal, oLocal, 1/l, D_) ->
-        //          Cast(outLocal, oLocal, RoundMode::CAST_RINT, D_) -> Set V_MTE3
-        //       5. Wait V_MTE3 -> DataCopy/DataCopyPad 写出 outG_[r * D_] -> Set MTE3_V
-        //   (c) 退出行循环后回收 V_MTE2(EVENT_ID0) 与 MTE3_V(EVENT_ID0)。
+        // TODO 3: 对每行 r：维护在线统计量 m（初值 -1e30f）、l（初值 0.0f）、累加向量 oLocal[D_]（初值 0）：
+        //   按 Bc_ 遍历 j < validN（causal_ ? min(N_, r+1) : N_）：
+        //     - 搬入 sLocal = S[r, j..j+curBc)
+        //     - ReduceMax 求 mBlk -> V_S 读标量 -> mNew = max(m, mBlk)
+        //     - alpha = (j == 0) ? 0.0f : exp_approx(m - mNew)（设备侧可用 AscendC::Exp 向量算！）
+        //     - Adds(sLocal, sLocal, -mNew, curBc) -> Exp(pLocal, sLocal, curBc) -> ReduceSum 求 lBlk
+        //     - 若 j > 0：Muls(oLocal, oLocal, alpha, D_)
+        //     - 累加 sum_k p[k] * V[j+k, 0..D_) 到 oLocal（Muls + Add）
+        //     - l = l * alpha + lBlk; m = mNew;
+        //   最后 Muls(oLocal, oLocal, 1/l, D_) -> Cast(outLocal, oLocal, CAST_RINT, D_) 写回 out[r]
     }
 
 private:
-    TPipe pipe_;
-    TBuf<TPosition::VECCALC> sBuf_;
-    TBuf<TPosition::VECCALC> pBuf_;
-    TBuf<TPosition::VECCALC> vBuf_;
-    TBuf<TPosition::VECCALC> oBuf_;
-    TBuf<TPosition::VECCALC> tmpBuf_;
-    TBuf<TPosition::VECCALC> outBuf_;
-    TBuf<TPosition::VECCALC> reduceTmpBuf_;
-
-    GlobalTensor<float> sG_;
-    GlobalTensor<float> vG_;
-    GlobalTensor<half> outG_;
-
-    uint32_t M_ = 0u;
-    uint32_t N_ = 0u;
-    uint32_t D_ = 0u;
-    uint32_t dPitch_ = 0u;
-    uint32_t tileBc_ = 0u;
-    uint32_t bcPitch_ = 0u;
-    uint32_t rowStart_ = 0u;
-    uint32_t myRows_ = 0u;
-    bool causal_ = false;
+    AscendC::TPipe pipe_;
+    AscendC::TBuf<AscendC::TPosition::VECCALC> sBuf_, pBuf_, vBuf_, oBuf_, tmpBuf_, redBuf_, workBuf_, outBuf_;
+    AscendC::GlobalTensor<float> sGm_, vGm_;
+    AscendC::GlobalTensor<half> outGm_;
+    uint32_t M_ = 0, N_ = 0, D_ = 0, Bc_ = 0, causal_ = 0, rowStart_ = 0, myRows_ = 0;
 };
+
+extern "C" __global__ __aicore__ void online_softmax_attention_custom(GM_ADDR s, GM_ADDR v, GM_ADDR out, GM_ADDR tilingGm)
+{
+    AttnTiling til;
+    const __gm__ uint32_t *sp = reinterpret_cast<const __gm__ uint32_t *>(tilingGm);
+    uint32_t *dp = reinterpret_cast<uint32_t *>(&til);
+    for (size_t i = 0; i < sizeof(til) / sizeof(uint32_t); ++i) dp[i] = sp[i];
+    KernelOnlineSoftmaxAttention op;
+    op.Init(s, v, out, til);
+    op.Process();
+}

@@ -2,7 +2,7 @@
   {
     "id": "r1",
     "title": "单次顺序 A/B 测速把热身波动误判为 8% 收益",
-    "source_ref": "实机运行与验证入口",
+    "source_ref": "[[src:run.sh:16-19|实机运行与验证入口]]",
     "scenario": "同事写了一段自动评测脚本，跑完报告新版本提速 8.3% 并直接合入。请指出造成系统性测量失真的那一行。",
     "start_line": 1,
     "code": "def evaluate_speedup(run_a, run_b):\n    # 比较基线 A 与候选版本 B 的 Kernel 耗时\n    t_a, t_b = run_a(), run_b()\n    gain_pct = (t_a - t_b) / t_a * 100.0\n    return {\"gain_pct\": round(gain_pct, 2), \"accept\": gain_pct >= 2.0}",
@@ -23,7 +23,7 @@
   {
     "id": "r2",
     "title": "GMM Roofline 漏算工作区双程流量误判成计算受限",
-    "source_ref": "GeometryCost 估算",
+    "source_ref": "[[src:kernel.asc:3466-3480|GeometryCost 估算原版]]",
     "scenario": "在估算 1 AIC : 2 AIV 分离模式下 GMM 的算术强度时，该脚本对 M=4096, K=768, N=1024, E=4（未开 HalfC）判成了 compute_bound。找出漏算字节的那一行。",
     "start_line": 1,
     "code": "def gmm_roofline_bound(M, K, N, E, half_c=False):\n    flops = 2 * M * K * N\n    ws_bytes = (2 if half_c else 4) * M * N\n    total_bytes = M * K + E * K * N + 2 * M * N + ws_bytes\n    ai = flops / total_bytes\n    return \"compute_bound\" if ai >= 175.0 else \"memory_bound\"",

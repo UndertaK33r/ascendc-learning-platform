@@ -1,8 +1,13 @@
 {
   "id": "60-cann-roadmap-and-resources",
-  "title": "00｜CANN 算子学习路线与公开资料整理",
+  "title": "00｜CANN 算子学习路线与官方资料索引",
   "order": 60,
-  "category": "CANN 新手成长",
-  "tags": ["CANN", "求职指南", "资料整理", "学习路线"],
-  "summary": "整理 CANN 与 Ascend C 的官方文档、开源仓库、免费算力渠道与分阶段学习路线，帮助初学者明确入门顺序与自查标准。"
+  "category": "Ascend C 算子实战",
+  "tags": [
+    "CANN",
+    "求职指南",
+    "资料总库",
+    "学习路线"
+  ],
+  "summary": "汇总全网最优质 CANN/Ascend C 官方文档、开源仓库、免费真机渠道、目标 JD 与校招面经，规划从零到可面试的 12 周实战路线。"
 }

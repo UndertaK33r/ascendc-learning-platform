@@ -21,10 +21,17 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
 )
+
+// AskOptions 控制单次对话的模型与思考强度覆盖。
+type AskOptions struct {
+	Model           string
+	ReasoningEffort string
+}
 
 // ChatMessage 表示多轮对话中的一条历史消息（仅允许 user / assistant）。
 type ChatMessage struct {
@@ -40,9 +47,9 @@ type StreamResult struct {
 }
 
 const (
-	maxHistoryMessages = 32
-	maxHistoryMsgRunes = 12000
-	maxHistoryAllRunes = 64000
+	maxHistoryMessages = 80
+	maxHistoryMsgRunes = 32000
+	maxHistoryAllRunes = 240000
 )
 
 // sanitizeHistory 过滤非法角色并限制轮数与字符总预算，优先保留最近对话。
@@ -94,11 +101,13 @@ func buildChatMessages(system string, history []ChatMessage, user string) []map[
 }
 
 type AIClient struct {
-	BaseURL    string
-	APIKey     string
-	Model      string
-	HTTP       *http.Client
-	StreamHTTP *http.Client
+	BaseURL         string
+	APIKey          string
+	Model           string
+	ReasoningEffort string
+	ContextWindow   int
+	HTTP            *http.Client
+	StreamHTTP      *http.Client
 }
 
 func NewAIClient(base, key, model string) *AIClient {
@@ -109,12 +118,159 @@ func NewAIClient(base, key, model string) *AIClient {
 		model = "deepseek-chat"
 	}
 	return &AIClient{
-		BaseURL:    strings.TrimRight(base, "/"),
-		APIKey:     key,
-		Model:      model,
-		HTTP:       &http.Client{Timeout: 120 * time.Second},
-		StreamHTTP: newStreamHTTPClient(),
+		BaseURL:       strings.TrimRight(base, "/"),
+		APIKey:        key,
+		Model:         model,
+		ContextWindow: defaultContextWindow,
+		HTTP:          &http.Client{Timeout: 120 * time.Second},
+		StreamHTTP:    newStreamHTTPClient(),
 	}
+}
+
+func (c *AIClient) effectiveModel(override string) string {
+	if m := strings.TrimSpace(override); m != "" {
+		return m
+	}
+	return c.Model
+}
+
+func (c *AIClient) effectiveReasoningEffort(override string) string {
+	raw := strings.TrimSpace(override)
+	if raw == "" {
+		raw = strings.TrimSpace(c.ReasoningEffort)
+	}
+	norm, err := normalizeReasoningEffort(raw)
+	if err != nil || norm == "none" {
+		return ""
+	}
+	return norm
+}
+
+func applyModelParams(body map[string]any, model, reasoningEffort string) {
+	body["model"] = model
+	if reasoningEffort == "low" || reasoningEffort == "medium" || reasoningEffort == "high" {
+		body["reasoning_effort"] = reasoningEffort
+		// 部分推理模型不接受 temperature 参数，显式设置思考强度时省略 temperature
+		return
+	}
+	body["temperature"] = 0.3
+}
+
+// ListModels 请求上游 OpenAI 兼容 /models（若 404 且未以 /v1 结尾，自动回退尝试 /v1/models）。
+func (c *AIClient) ListModels(ctx context.Context) ([]string, error) {
+	if strings.TrimSpace(c.BaseURL) == "" {
+		return nil, errors.New("请先填写接口地址（Base URL）")
+	}
+	if !c.Enabled() {
+		return nil, errors.New("请先填写 API Key")
+	}
+	base := strings.TrimRight(c.BaseURL, "/")
+	candidates := []string{base + "/models"}
+	if !strings.HasSuffix(base, "/v1") {
+		candidates = append(candidates, base+"/v1/models")
+	}
+
+	reqCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+
+	var lastErr error
+	for idx, endpoint := range candidates {
+		req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, endpoint, nil)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		req.Header.Set("Authorization", "Bearer "+c.APIKey)
+		resp, err := c.httpClient().Do(req)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			lastErr = fmt.Errorf("请求 %s 失败: %w", endpoint, err)
+			continue
+		}
+		data, rerr := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+		resp.Body.Close()
+		if rerr != nil {
+			lastErr = fmt.Errorf("读取响应失败: %w", rerr)
+			continue
+		}
+		if resp.StatusCode == http.StatusNotFound && idx+1 < len(candidates) {
+			lastErr = formatUpstreamError(resp.StatusCode, data)
+			continue
+		}
+		if resp.StatusCode != http.StatusOK {
+			return nil, formatUpstreamError(resp.StatusCode, data)
+		}
+		models, perr := parseModelsList(data)
+		if perr != nil {
+			return nil, perr
+		}
+		return models, nil
+	}
+	if lastErr == nil {
+		lastErr = errors.New("拉取模型列表失败")
+	}
+	return nil, lastErr
+}
+
+func parseModelsList(data []byte) ([]string, error) {
+	seen := map[string]bool{}
+	var out []string
+	add := func(id string) {
+		id = strings.TrimSpace(id)
+		if id == "" || seen[id] {
+			return
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+
+	var obj struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+		Models []json.RawMessage `json:"models"`
+		Error  json.RawMessage   `json:"error"`
+	}
+	if err := json.Unmarshal(data, &obj); err == nil {
+		if msg := extractErrorMessage(obj.Error); msg != "" {
+			return nil, errors.New(msg)
+		}
+		for _, item := range obj.Data {
+			add(item.ID)
+		}
+		for _, raw := range obj.Models {
+			var s string
+			if json.Unmarshal(raw, &s) == nil {
+				add(s)
+				continue
+			}
+			var m struct {
+				ID   string `json:"id"`
+				Name string `json:"name"`
+			}
+			if json.Unmarshal(raw, &m) == nil {
+				if m.ID != "" {
+					add(m.ID)
+				} else {
+					add(m.Name)
+				}
+			}
+		}
+	} else {
+		var arr []struct {
+			ID string `json:"id"`
+		}
+		if err2 := json.Unmarshal(data, &arr); err2 != nil {
+			return nil, fmt.Errorf("解析模型列表失败: %w", err)
+		}
+		for _, item := range arr {
+			add(item.ID)
+		}
+	}
+	sort.Strings(out)
+	return out, nil
 }
 
 // newStreamHTTPClient 构造流式专用 HTTP 客户端：
@@ -219,7 +375,7 @@ func (c *AIClient) Ask(ctx context.Context, user string) (string, error) {
 // 不施加 max_tokens 限制，避免带深度思考链的推理模型在连通性测试时因思考阶段被截断。
 func (c *AIClient) Ping(ctx context.Context) (string, time.Duration, error) {
 	start := time.Now()
-	ans, reasoning, finishReason, err := c.chatFull(ctx, "你是连通性测试助手，只回答被问到的那一句。", nil, "只回复两个字：就绪", 0)
+	ans, reasoning, finishReason, err := c.chatFull(ctx, "你是连通性测试助手，只回答被问到的那一句。", nil, "只回复两个字：就绪", 0, AskOptions{})
 	if err != nil {
 		return "", time.Since(start), err
 	}
@@ -232,8 +388,8 @@ func (c *AIClient) Ping(ctx context.Context) (string, time.Duration, error) {
 	return strings.TrimSpace(ans), time.Since(start), nil
 }
 
-func (c *AIClient) chat(ctx context.Context, system string, history []ChatMessage, user string, maxTokens int) (string, error) {
-	content, reasoning, finishReason, err := c.chatFull(ctx, system, history, user, maxTokens)
+func (c *AIClient) chat(ctx context.Context, system string, history []ChatMessage, user string, maxTokens int, opts AskOptions) (string, error) {
+	content, reasoning, finishReason, err := c.chatFull(ctx, system, history, user, maxTokens, opts)
 	if err != nil {
 		return "", err
 	}
@@ -244,15 +400,14 @@ func (c *AIClient) chat(ctx context.Context, system string, history []ChatMessag
 	return content, nil
 }
 
-func (c *AIClient) chatFull(ctx context.Context, system string, history []ChatMessage, user string, maxTokens int) (content, reasoning, finishReason string, err error) {
+func (c *AIClient) chatFull(ctx context.Context, system string, history []ChatMessage, user string, maxTokens int, opts AskOptions) (content, reasoning, finishReason string, err error) {
 	if !c.Enabled() {
 		return "", "", "", errors.New("未配置 API Key：点左下角「设置」填一个，或设置环境变量 DEEPSEEK_API_KEY")
 	}
 	body := map[string]any{
-		"model":       c.Model,
-		"messages":    buildChatMessages(system, history, user),
-		"temperature": 0.3,
+		"messages": buildChatMessages(system, history, user),
 	}
+	applyModelParams(body, c.effectiveModel(opts.Model), c.effectiveReasoningEffort(opts.ReasoningEffort))
 	if maxTokens > 0 {
 		body["max_tokens"] = maxTokens
 	}
@@ -300,8 +455,13 @@ func (c *AIClient) AskStream(ctx context.Context, mode, user string, onDelta fun
 }
 
 // AskStreamWithHistory 发起支持多轮历史与思考过程事件（kind="thinking" | "delta"）的 SSE 流式对话。
-// 若上游不支持流式而直接返回 application/json 整包，则优雅降级为一次性事件回调。
 func (c *AIClient) AskStreamWithHistory(ctx context.Context, mode string, history []ChatMessage, user string, onEvent func(kind, text string) error) (StreamResult, error) {
+	return c.AskStreamWithOptions(ctx, mode, history, user, AskOptions{}, onEvent)
+}
+
+// AskStreamWithOptions 支持按请求覆盖模型与思考强度（reasoning_effort）。
+// 若上游不支持流式而直接返回 application/json 整包，则优雅降级为一次性事件回调。
+func (c *AIClient) AskStreamWithOptions(ctx context.Context, mode string, history []ChatMessage, user string, opts AskOptions, onEvent func(kind, text string) error) (StreamResult, error) {
 	var res StreamResult
 	_, prompt, err := resolveAIMode(mode)
 	if err != nil {
@@ -315,11 +475,10 @@ func (c *AIClient) AskStreamWithHistory(ctx context.Context, mode string, histor
 	}
 
 	body := map[string]any{
-		"model":       c.Model,
-		"messages":    buildChatMessages(prompt, history, user),
-		"temperature": 0.3,
-		"stream":      true,
+		"messages": buildChatMessages(prompt, history, user),
+		"stream":   true,
 	}
+	applyModelParams(body, c.effectiveModel(opts.Model), c.effectiveReasoningEffort(opts.ReasoningEffort))
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return res, fmt.Errorf("编码请求失败: %w", err)
@@ -654,14 +813,30 @@ func truncate(s string, n int) string {
 	return string(r[:n]) + "..."
 }
 
+// truncateHeadTail 在日志/诊断输出超长时保留开头 45% 与结尾 55%，避免关键编译报错与失败用例被裁掉。
+func truncateHeadTail(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n || n < 64 {
+		return truncate(s, n)
+	}
+	head := n * 45 / 100
+	tail := n - head
+	omitted := len(r) - head - tail
+	return string(r[:head]) + fmt.Sprintf("\n\n... (中间省略 %d 字符) ...\n\n", omitted) + string(r[len(r)-tail:])
+}
+
 func (c *AIClient) AskWithMode(ctx context.Context, mode, user string) (string, error) {
 	return c.AskWithModeAndHistory(ctx, mode, nil, user)
 }
 
 func (c *AIClient) AskWithModeAndHistory(ctx context.Context, mode string, history []ChatMessage, user string) (string, error) {
+	return c.AskWithOptions(ctx, mode, history, user, AskOptions{})
+}
+
+func (c *AIClient) AskWithOptions(ctx context.Context, mode string, history []ChatMessage, user string, opts AskOptions) (string, error) {
 	_, prompt, err := resolveAIMode(mode)
 	if err != nil {
 		return "", err
 	}
-	return c.chat(ctx, prompt, history, user, 0)
+	return c.chat(ctx, prompt, history, user, 0, opts)
 }

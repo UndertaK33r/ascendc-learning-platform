@@ -21,10 +21,48 @@ import (
 )
 
 type AIConfig struct {
-	BaseURL    string `json:"base_url,omitempty"`
-	Model      string `json:"model,omitempty"`
-	APIKey     string `json:"api_key,omitempty"`
-	KeyCleared bool   `json:"key_cleared,omitempty"`
+	BaseURL         string `json:"base_url,omitempty"`
+	Model           string `json:"model,omitempty"`
+	APIKey          string `json:"api_key,omitempty"`
+	KeyCleared      bool   `json:"key_cleared,omitempty"`
+	ReasoningEffort string `json:"reasoning_effort,omitempty"` // "" | "low" | "medium" | "high"
+	ContextWindow   int    `json:"context_window,omitempty"`   // 默认 131072
+}
+
+const (
+	defaultContextWindow = 131072
+	minContextWindow     = 8192
+	maxContextWindow     = 2000000
+)
+
+func normalizeReasoningEffort(raw string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", "default", "auto":
+		return "", nil
+	case "none", "off":
+		return "none", nil
+	case "low":
+		return "low", nil
+	case "medium", "med":
+		return "medium", nil
+	case "high":
+		return "high", nil
+	default:
+		return "", fmt.Errorf("不支持的思考强度: %q（可选：默认 / low / medium / high）", raw)
+	}
+}
+
+func normalizeContextWindow(n int) int {
+	if n <= 0 {
+		return defaultContextWindow
+	}
+	if n < minContextWindow {
+		return minContextWindow
+	}
+	if n > maxContextWindow {
+		return maxContextWindow
+	}
+	return n
 }
 
 // resolveStartupAIConfig 合并启动参数/环境变量与 data/config.json：
@@ -38,13 +76,21 @@ func resolveStartupAIConfig(flagBase, flagModel, flagKey string, fileCfg AIConfi
 		APIKey:  strings.TrimSpace(flagKey),
 	}
 	src := "启动参数"
-	if fileCfg.BaseURL != "" || fileCfg.Model != "" || fileCfg.APIKey != "" || fileCfg.KeyCleared {
+	if fileCfg.BaseURL != "" || fileCfg.Model != "" || fileCfg.APIKey != "" || fileCfg.KeyCleared || fileCfg.ReasoningEffort != "" || fileCfg.ContextWindow > 0 {
 		src = "data/config.json"
 		if fileCfg.BaseURL != "" {
 			cfg.BaseURL = strings.TrimSpace(fileCfg.BaseURL)
 		}
 		if fileCfg.Model != "" {
 			cfg.Model = strings.TrimSpace(fileCfg.Model)
+		}
+		if fileCfg.ReasoningEffort != "" {
+			if norm, err := normalizeReasoningEffort(fileCfg.ReasoningEffort); err == nil && norm != "none" {
+				cfg.ReasoningEffort = norm
+			}
+		}
+		if fileCfg.ContextWindow > 0 {
+			cfg.ContextWindow = normalizeContextWindow(fileCfg.ContextWindow)
 		}
 		if fileCfg.KeyCleared {
 			cfg.APIKey = ""
@@ -53,6 +99,7 @@ func resolveStartupAIConfig(flagBase, flagModel, flagKey string, fileCfg AIConfi
 			cfg.APIKey = strings.TrimSpace(fileCfg.APIKey)
 		}
 	}
+	cfg.ContextWindow = normalizeContextWindow(cfg.ContextWindow)
 	if cfg.BaseURL != "" {
 		if nb, err := NormalizeBaseURL(cfg.BaseURL); err == nil && nb != "" {
 			cfg.BaseURL = nb
@@ -141,6 +188,9 @@ func (c AIConfig) Validate() error {
 		if _, err := NormalizeBaseURL(c.BaseURL); err != nil {
 			return err
 		}
+	}
+	if _, err := normalizeReasoningEffort(c.ReasoningEffort); err != nil {
+		return err
 	}
 	return nil
 }

@@ -3,11 +3,13 @@ import type {
   AIMode,
   ChatSession,
   HealthStatus,
+  LabRunMode,
   LabRunResult,
   LabTemplate,
   LessonLoadResponse,
   LessonProgress,
   LessonStub,
+  ReasoningEffort,
   ReviewAnswerState,
   RunResult,
   SourceFileInfo,
@@ -70,7 +72,7 @@ export const api = {
 
   labTemplates: () => request<{ templates: LabTemplate[] }>('/api/lab/templates'),
 
-  labRun: (payload: { code: string; template_id?: string; language?: 'ascendc' | 'python' }, signal?: AbortSignal) =>
+  labRun: (payload: { code: string; template_id?: string; language?: 'ascendc' | 'python'; mode?: LabRunMode }, signal?: AbortSignal) =>
     request<LabRunResult>('/api/lab/run', { method: 'POST', body: JSON.stringify(payload), signal }),
 
   sources: () => request<{ files: SourceFileInfo[]; landmarks: SourceLandmark[] }>('/api/sources'),
@@ -94,14 +96,31 @@ export const api = {
 
   getConfig: () => request<AIConfigView>('/api/config'),
 
-  setConfig: (payload: { base_url?: string; model?: string; api_key?: string; clear_key?: boolean }) =>
-    request<AIConfigView>('/api/config', { method: 'POST', body: JSON.stringify(payload) }),
+  setConfig: (payload: {
+    base_url?: string
+    model?: string
+    api_key?: string
+    clear_key?: boolean
+    reasoning_effort?: ReasoningEffort
+    context_window?: number
+  }) => request<AIConfigView>('/api/config', { method: 'POST', body: JSON.stringify(payload) }),
 
-  testConfig: (payload: { base_url?: string; model?: string; api_key?: string }) =>
+  testConfig: (payload: {
+    base_url?: string
+    model?: string
+    api_key?: string
+    reasoning_effort?: ReasoningEffort
+  }) =>
     request<{ ok: boolean; error?: string; reply?: string; latency_ms?: number; model?: string; base_url?: string }>(
       '/api/config/test',
       { method: 'POST', body: JSON.stringify(payload) },
     ),
+
+  listModels: (payload: { base_url?: string; api_key?: string }) =>
+    request<{ ok: boolean; models: string[]; error?: string; base_url?: string }>('/api/config/models', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 }
 
 export interface AskStreamPayload {
@@ -113,6 +132,8 @@ export interface AskStreamPayload {
   code?: string
   output?: string
   mode: AIMode
+  model?: string
+  reasoning_effort?: ReasoningEffort
   source_ref?: string
   source_snippet?: string
 }

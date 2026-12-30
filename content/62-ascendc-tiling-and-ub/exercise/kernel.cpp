@@ -1,87 +1,73 @@
-#pragma once
-#include "ascendc_sim.h"
-#include <cstdint>
+// 第 03 课实战（官方 CANN 8.5.0 / Ascend910B1）：双缓冲 + TBuf 临时缓冲（对齐输入 LeakyReLU）
+// 计算：y[i] = x[i] > 0 ? x[i] : alpha * x[i]
+// 说明：本课所有用例均为 32B 对齐长度（float 8 的倍数），专注掌握：
+//   1. TQue<VECIN/VECOUT, 2> 双缓冲队列与 1 步预取流水（或标准循环）
+//   2. TBuf<TPosition::VECCALC> 临时缓冲与 Get<float>()
+//   3. 多步向量指令组合 Relu -> Sub -> Muls -> Add，以及相邻步骤间的 PipeBarrier<PIPE_V>()
+//   （非 32B 对齐尾块与 DataCopyPad 放到第 04 课单独讲解。）
+#include "kernel_operator.h"
 
-using namespace AscendC;
-
-struct LeakyReluTiling {
-    uint32_t totalLength = 0u;
-    uint32_t blockLength = 0u;     // 常规核元素数（8 的倍数，32B 对齐）
-    uint32_t tailBlockLength = 0u; // 最后一个活跃核的实际元素数（可非对齐）
-    uint32_t tileLength = 0u;      // 单 tile 元素数（8 的倍数，满足 24*tileLength <= 192 KiB）
-    uint32_t tileNum = 0u;         // 常规核的 tile 数量
-    uint32_t lastTileLength = 0u;  // 常规核最后一块长度
-    uint32_t usedCoreNum = 0u;     // 实际有任务的核数
+struct LeakyTiling {
+    uint32_t totalLength; // 8 的倍数（32B 对齐）
+    uint32_t tileLength;  // 8 的倍数（32B 对齐）
+    float alpha;
 };
 
-// TODO 1: 实现 Host 侧 Tiling 计算函数
-// 约束：
-//   - 若 totalLength == 0 || coreNum == 0 返回全 0
-//   - tileLength 向下对齐到 8 的倍数（至少 8），且不超过 4096（保证双缓冲 UB <= 96 KiB << 192 KiB）
-//   - 按 8 元素 (32B) 块向上均分到 coreNum 核，保证每个活跃核的起点偏移都是 8 的倍数
-inline LeakyReluTiling ComputeLeakyReluTiling(
-    uint32_t totalLength, uint32_t coreNum, uint32_t maxTileElems = 1024u) {
-    LeakyReluTiling t{};
-    (void)totalLength;
-    (void)coreNum;
-    (void)maxTileElems;
-    return t;
-}
-
-// 第 02 课实战：带双缓冲 (BUFFER_NUM=2) 与 DataCopyPad 尾块处理的 LeakyReLU 算子
-// y[i] = x[i] > 0 ? x[i] : alpha * x[i]
 class KernelLeakyRelu {
 public:
-    static constexpr uint32_t BUFFER_NUM = 2u;
+    static constexpr uint32_t BUFFER_NUM = 2;
 
-    void Init(float* xGm, float* yGm, float alpha, const LeakyReluTiling& tiling) {
-        // TODO 2: 判断 GetBlockIdx() >= tiling.usedCoreNum 时直接空返回；
-        //         确定本核 myLength_ / myTileNum_ / myLastTile_，绑定 xG_ / yG_，
-        //         并用 pipe_.InitBuffer 初始化双缓冲队列 inQueueX_ / outQueueY_ 与两块 TBuf (posBuf_, negBuf_)。
-        (void)xGm;
-        (void)yGm;
+    __aicore__ inline KernelLeakyRelu() {}
+
+    __aicore__ inline void Init(GM_ADDR x, GM_ADDR y, uint32_t totalLength, uint32_t tileLength, float alpha)
+    {
         alpha_ = alpha;
-        (void)tiling;
-        myLength_ = 0u;
-        myTileNum_ = 0u;
+        // TODO 1: 使用 GetBlockIdx() / GetBlockNum() 按 8 个 float (32B) 粒度切分本核区间（含空核保护）
+        (void)x;
+        (void)y;
+        (void)totalLength;
+        (void)tileLength;
+        myLength_ = 0;
+        tileLength_ = 0;
+
+        // TODO 2: 绑定 xGm_ / yGm_（加 blockOffset 偏移），并用 pipe_.InitBuffer 初始化：
+        //         inQueueX_  (BUFFER_NUM, tileLength_ * sizeof(float))
+        //         outQueueY_ (BUFFER_NUM, tileLength_ * sizeof(float))
+        //         posBuf_    (tileLength_ * sizeof(float))
+        //         negBuf_    (tileLength_ * sizeof(float))
     }
 
-    void Process() {
-        if (myLength_ == 0u || myTileNum_ == 0u) {
+    __aicore__ inline void Process()
+    {
+        if (myLength_ == 0 || tileLength_ == 0) {
             return;
         }
-        // TODO 3: 利用 BUFFER_NUM = 2 流水循环处理所有 tile（支持 1 步预取或标准三段循环），
-        //         注意尾块长度 curLen 可能不是 8 的倍数。
+        // TODO 3: 循环按 tileLength_ 分块执行 CopyIn -> Compute -> CopyOut（对齐输入直接用 DataCopy）。
+        //         进阶：可尝试循环前预取第 0 块、循环内预取 i+1 块以充分发挥 BUFFER_NUM=2 的重叠效果。
     }
 
 private:
-    void CopyIn(uint32_t offset, uint32_t curLen) {
-        // TODO 4: 对齐块用 DataCopy，非 32B 对齐尾块用 DataCopyPad
-        (void)offset;
-        (void)curLen;
-    }
-
-    void Compute(uint32_t curLen) {
-        // TODO 5: Relu -> PipeBarrier<PIPE_V> -> Sub -> PipeBarrier<PIPE_V> -> Muls -> PipeBarrier<PIPE_V> -> Add
-        (void)curLen;
-    }
-
-    void CopyOut(uint32_t offset, uint32_t curLen) {
-        // TODO 6: 对齐块用 DataCopy，非 32B 对齐尾块用 DataCopyPad（切勿向上取整写穿！）
-        (void)offset;
-        (void)curLen;
-    }
-
-    TPipe pipe_;
-    TQue<QuePosition::VECIN, BUFFER_NUM> inQueueX_;
-    TQue<QuePosition::VECOUT, BUFFER_NUM> outQueueY_;
-    TBuf<TPosition::VECCALC> posBuf_;
-    TBuf<TPosition::VECCALC> negBuf_;
-    GlobalTensor<float> xG_;
-    GlobalTensor<float> yG_;
-    float alpha_ = 0.0f;
-    uint32_t tileLength_ = 0u;
-    uint32_t myLength_ = 0u;
-    uint32_t myTileNum_ = 0u;
-    uint32_t myLastTile_ = 0u;
+    AscendC::TPipe pipe_;
+    AscendC::TQue<AscendC::QuePosition::VECIN, BUFFER_NUM> inQueueX_;
+    AscendC::TQue<AscendC::QuePosition::VECOUT, BUFFER_NUM> outQueueY_;
+    AscendC::TBuf<AscendC::TPosition::VECCALC> posBuf_;
+    AscendC::TBuf<AscendC::TPosition::VECCALC> negBuf_;
+    AscendC::GlobalTensor<float> xGm_;
+    AscendC::GlobalTensor<float> yGm_;
+    float alpha_ = 0.1f;
+    uint32_t tileLength_ = 0;
+    uint32_t myLength_ = 0;
 };
+
+extern "C" __global__ __aicore__ void leaky_relu_custom(GM_ADDR x, GM_ADDR y, GM_ADDR tilingGm)
+{
+    LeakyTiling t{0, 0, 0.0f};
+    const __gm__ uint32_t *s = reinterpret_cast<const __gm__ uint32_t *>(tilingGm);
+    uint32_t *d = reinterpret_cast<uint32_t *>(&t);
+    for (size_t i = 0; i < sizeof(t) / sizeof(uint32_t); ++i) {
+        d[i] = s[i];
+    }
+    KernelLeakyRelu op;
+    op.Init(x, y, t.totalLength, t.tileLength, t.alpha);
+    op.Process();
+}

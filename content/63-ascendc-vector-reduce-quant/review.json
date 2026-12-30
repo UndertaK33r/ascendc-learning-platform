@@ -2,7 +2,7 @@
   {
     "id": "r1",
     "title": "提前发放 V_MTE2 导致新行数据覆盖未读完的 acc 与 xScale",
-    "source_ref": "ConsumeTiles V_MTE2 释放时机",
+    "source_ref": "[[src:kernel.asc:589-599|ConsumeTiles V_MTE2 释放时机原版]]",
     "scenario": "有人在等完 MTE2_V 后顺手立刻把 V_MTE2 放了回去，以为“我已经开始算了就可以提前预取”。找出造成输入缓冲 WAR 竞态的那一行。",
     "start_line": 48,
     "code": "WaitFlag<HardEvent::MTE2_V>(EVENT_ID0);\nSetFlag<HardEvent::V_MTE2>(EVENT_ID0);\nBrcb(brLocal, xsLocal, (curRows + 7u) / 8u);\nPipeBarrier<PIPE_V>();\nfor (uint32_t r = 0u; r < curRows; ++r) {\n    Cast(fLocal[r * pitch], accLocal[r * pitch], RoundMode::CAST_RINT, N);\n}",
@@ -22,7 +22,7 @@
   {
     "id": "r2",
     "title": "Brcb 把行数 curRows 当成 repeat 传入引发 8 倍 UB 越界",
-    "source_ref": "ConsumeTiles xrb 缓冲与 L592 DivUp(rows,8)",
+    "source_ref": "[[src:kernel.asc:516-517|ConsumeTiles xrb 缓冲与 L592 DivUp(rows,8) 原版]]",
     "scenario": "开发者给 brBuf_ 分配了 AlignUp(tileRows, 8) × 8 个 float，却直接把 curRows 传给了 Brcb 的第三个参数。指出导致 UB 写穿的那一行。",
     "start_line": 20,
     "code": "pipe_.InitBuffer(xsBuf_, AlignUp(tileRows, 8u) * sizeof(float));\npipe_.InitBuffer(brBuf_, AlignUp(tileRows, 8u) * 8u * sizeof(float));\n// ... MTE2 已将 curRows 个 xScale 搬入 xsLocal 并完成 MTE2_V 同步 ...\nBrcb(brLocal, xsLocal, curRows);\nPipeBarrier<PIPE_V>();",
