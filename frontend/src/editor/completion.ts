@@ -175,14 +175,17 @@ const ASCENDC_APIS: CodeCompletion[] = Object.entries(SIGNATURES)
   }))
 
 const ASCENDC_KWS: CodeCompletion[] = [
-  '__global__', '__aicore__', 'constexpr', 'const', 'auto', 'class', 'struct', 'public', 'private',
+  '__global__', '__aicore__', '__vector__', '__cube__', '__mix__', 'constexpr', 'const', 'auto', 'class', 'struct', 'public', 'private',
   'template', 'typename', 'void', 'bool', 'int', 'float', 'half', 'bfloat16_t', 'int8_t', 'uint8_t',
   'int16_t', 'uint16_t', 'int32_t', 'uint32_t', 'int64_t', 'uint64_t', 'GM_ADDR', 'LocalTensor',
   'GlobalTensor', 'TBuf', 'TQue', 'TPipe', 'QuePosition', 'HardEvent', 'RoundMode', 'AscendC', 'matmul',
   'GetBlockIdx', 'GetBlockNum', 'GetSubBlockIdx',
+  'aclInit', 'aclrtSetDevice', 'aclrtCreateStream', 'aclrtSynchronizeStream',
+  'aclrtMalloc', 'aclrtMallocHost', 'aclrtMemcpy', 'aclrtFree', 'aclrtFreeHost',
+  'aclrtDestroyStream', 'aclrtResetDevice', 'aclFinalize',
 ].map((label) => ({
   label,
-  kind: (/^[A-Z]/.test(label) ? 'type' : 'keyword') as CodeCompletionKind,
+  kind: (label.startsWith('acl') ? 'function' : /^[A-Z]/.test(label) ? 'type' : 'keyword') as CodeCompletionKind,
 }))
 
 const PY_NUMPY = [

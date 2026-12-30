@@ -3,6 +3,36 @@
   "version": "1.0.0",
   "templates": [
     {
+      "id": "cann_00_hello_world",
+      "filename": "cann_00_hello_world.asc",
+      "mode": "cann_sim",
+      "title": "官方教程 00 · Hello World（单文件 .asc）",
+      "level": "官方入门",
+      "category": "CANN 8.5.0 真机语法",
+      "tags": [".asc", "bisheng", "<<<>>>", "__vector__", "camodel"],
+      "description": "照搬 cann-learning-hub 官方 01.05 单文件 .asc 写法，直接用 __global__ __vector__ 与 <<<>>> 启动 8 核并运行于官方 camodel。",
+      "highlights": [
+        "单文件原生 .asc 写法，无需 #ifndef ASCENDC_KERNEL_ONLY 或 ACLRT_LAUNCH_KERNEL",
+        "直接通过 bisheng --npu-arch=dav-2201 编译并在 Ascend910B1 camodel 下执行",
+        "8 个核打印 [Block (i/8)]: Hello World!!! 并输出 msprof 流水摘要"
+      ]
+    },
+    {
+      "id": "cann_00b_add_asc",
+      "filename": "cann_00b_add_asc.asc",
+      "mode": "cann_sim",
+      "title": "官方教程 00b · AddCustom（单文件 .asc 双缓冲）",
+      "level": "官方入门",
+      "category": "CANN 8.5.0 真机语法",
+      "tags": [".asc", "bisheng", "<<<>>>", "TQue", "FP32"],
+      "description": "照搬 cann-learning-hub 官方 02.03 单文件 .asc 写法：结构体值传递 TilingData、双缓冲 TQue 与 8 核 add_custom<<<>>> 直调。",
+      "highlights": [
+        "支持 TilingData 结构体按值传入核函数，写法与官方文档逐行一致",
+        "内置 FP32 双缓冲流水（BUFFER_NUM=2）与完整结果校验",
+        "在 msprof op simulator 中采集真实 DaVinci 向量指令周期与热点"
+      ]
+    },
+    {
       "id": "cann_01_add_custom",
       "filename": "cann_01_add_custom.cpp",
       "mode": "cann_sim",

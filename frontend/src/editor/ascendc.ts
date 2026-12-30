@@ -14,7 +14,7 @@ const KEYWORDS = new Set([
   'dynamic_cast', 'struct', 'switch', 'template', 'this', 'throw', 'true', 'try', 'typedef',
   'typename', 'union', 'using', 'virtual', 'volatile', 'while',
   // Ascend C qualifiers
-  '__global__', '__aicore__', '__gm__', '__ubuf__', '__cbuf__', '__ca__', '__cb__', '__cc__',
+  '__global__', '__aicore__', '__vector__', '__cube__', '__mix__', '__gm__', '__ubuf__', '__cbuf__', '__ca__', '__cb__', '__cc__',
 ])
 
 const TYPES = new Set([

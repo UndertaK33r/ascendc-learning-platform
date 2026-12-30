@@ -182,7 +182,85 @@ def emit_trace(trace: dict[str, Any]) -> None:
     print(TRACE_PREFIX + json.dumps(trace, ensure_ascii=False, separators=(",", ":")), flush=True)
 
 
+def soc_to_npu_arch(soc: str) -> str:
+    s = (soc or "").lower()
+    if "910b" in s or "2201" in s or "a2" in s:
+        return "dav-2201"
+    if "910c" in s or "a3" in s:
+        return "dav-2201"
+    if "310p" in s:
+        return "dav-200"
+    if "310b" in s:
+        return "dav-300"
+    return "dav-2201"
+
+
+def unwrap_kernel_only_guard(source: str) -> str:
+    """If a user wraps main() with #ifndef ASCENDC_KERNEL_ONLY ... #endif, remove only the guard lines."""
+    lines = source.splitlines(keepends=True)
+    if_re = re.compile(r"^\s*#\s*(if|ifdef|ifndef)\b")
+    endif_re = re.compile(r"^\s*#\s*endif\b")
+    host_start_re = re.compile(r"^\s*#\s*ifndef\s+ASCENDC_KERNEL_ONLY\b")
+    out: list[str] = []
+    in_host = False
+    depth = 0
+    for line in lines:
+        if not in_host:
+            if host_start_re.match(line):
+                in_host = True
+                depth = 1
+                continue
+            out.append(line)
+        else:
+            if if_re.match(line):
+                depth += 1
+                out.append(line)
+            elif endif_re.match(line):
+                depth -= 1
+                if depth == 0:
+                    in_host = False
+                    continue
+                out.append(line)
+            else:
+                out.append(line)
+    return "".join(out)
+
+
+def filter_cmake_build_output(raw: str) -> str:
+    """Strip noisy CMake configure/progress lines so real compiler errors stay visible."""
+    keep: list[str] = []
+    skip_manual_vars = False
+    for line in raw.splitlines():
+        s = line.strip()
+        if not s:
+            continue
+        if s.startswith("CMake Warning:"):
+            skip_manual_vars = True
+            continue
+        if skip_manual_vars:
+            if s.startswith(("Manually-specified", "DYNAMIC_MODE", "INCLUDE_DIR", "BUILD_MODE", "ASCEND_PYTHON_EXECUTABLE")):
+                continue
+            skip_manual_vars = False
+        if s.startswith(("-- ", "Consolidate compiler", "Install the project", "-- Install configuration", "-- Installing:", "recompile:")):
+            continue
+        if re.match(r"^\[\s*\d+%\]\s+(Creating directories|No (download|update|patch|install) step|Performing (configure|build|install) step|Completed |Built target )", s):
+            continue
+        if s.startswith("/usr/local/Ascend/") and "ld.lld" in s:
+            continue
+        keep.append(line)
+    return ("\n".join(keep).strip() + "\n") if keep else raw
+
+
 def run_cann_cpu(src_path: Path, env: dict[str, str], soc: str) -> int:
+    source = src_path.read_text(encoding="utf-8")
+    if "<<<" in source and "ASCENDC_CPU_DEBUG" not in source and "ICPU_RUN_KF" not in source:
+        print(
+            "[HINT] 检测到原生 <<<>>> 直调写法（官方 .asc 风格），请切换到「官方 camodel」运行；"
+            "若需使用 CPU 孪生，请配合 #ifdef ASCENDC_CPU_DEBUG 与 ICPU_RUN_KF。",
+            flush=True,
+        )
+        return 1
+
     work_dir = Path("/tmp/cann_cpu_src")
     build_dir = Path("/tmp/cann_cpu_build")
     shutil.rmtree(work_dir, ignore_errors=True)
@@ -278,6 +356,10 @@ def filter_msprof_output(raw: str) -> tuple[list[str], dict[str, str]]:
         "[INFO] Model stopped successfully",
         "[INFO] Total tick:",
         "Model RUN TIME:",
+        "[INFO] AicWrapper attach",
+        "[INFO] Chip 0",
+        "[INFO] chip 0 die 0",
+        ">> Start ModelParsim",
     )
     noise_substrings = (
         "Can't find valid libdcmi.so",
@@ -449,8 +531,137 @@ def parse_msprof_trace(msprof_dir: Path, soc: str, run_rc: int, meta: dict[str, 
     return trace, hotspots
 
 
+def emit_msprof_results(msprof_dir: Path, soc: str, run_stdout: str, run_rc: int) -> int:
+    user_lines, meta = filter_msprof_output(run_stdout or "")
+    trace, hotspots = parse_msprof_trace(msprof_dir, soc, run_rc, meta)
+
+    for line in user_lines:
+        print(line, flush=True)
+    if meta.get("core_summary") or meta.get("total_tick") or meta.get("model_run_time"):
+        print("\n=== msprof op simulator 摘要 ===", flush=True)
+        if meta.get("core_summary"):
+            print(f"Core 耗时(duration / running us): {meta['core_summary']}", flush=True)
+        if meta.get("total_tick"):
+            print(f"Total tick: {meta['total_tick']}", flush=True)
+        if meta.get("model_run_time"):
+            print(f"camodel 仿真墙钟耗时: {meta['model_run_time']}", flush=True)
+    if hotspots:
+        print("Top 5 热点指令（来自 core*_instr_exe.csv）:", flush=True)
+        for h in hotspots:
+            print(h, flush=True)
+
+    emit_trace(trace)
+    return run_rc
+
+
+def run_cann_sim_asc(source: str, env: dict[str, str], soc: str) -> int:
+    """Compile verbatim official single-file .asc (supports <<<>>>, __vector__/__cube__/__mix__)."""
+    asc_src = unwrap_kernel_only_guard(source)
+    work_dir = Path("/tmp/cann_sim_src")
+    build_dir = Path("/tmp/cann_sim_build")
+    run_dir = Path("/tmp/cann_sim_run")
+    msprof_dir = Path("/tmp/msprof_out")
+    for d in (work_dir, build_dir, run_dir, msprof_dir):
+        shutil.rmtree(d, ignore_errors=True)
+        d.mkdir(parents=True, exist_ok=True)
+
+    asc_path = work_dir / "lab.asc"
+    obj_path = build_dir / "lab.o"
+    bin_path = build_dir / "lab_sim"
+    asc_path.write_text(asc_src, encoding="utf-8")
+
+    cann_home = env.get("ASCEND_HOME_PATH", DEFAULT_CANN_HOME)
+    sim_lib = f"{cann_home}/aarch64-linux/simulator/{soc}/lib"
+    if not os.path.isdir(sim_lib):
+        sim_lib = f"{cann_home}/tools/simulator/{soc}/lib"
+    lib64 = f"{cann_home}/lib64"
+    npu_arch = soc_to_npu_arch(soc)
+
+    comp_cmd = [
+        "bisheng",
+        "-c",
+        str(asc_path),
+        f"--npu-arch={npu_arch}",
+        "-O2",
+        f"-I{cann_home}/include",
+        "-o",
+        str(obj_path),
+    ]
+    comp = subprocess.run(comp_cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if comp.returncode != 0:
+        print(comp.stdout, end="", flush=True)
+        return comp.returncode
+    if comp.stdout.strip():
+        print(comp.stdout, end="" if comp.stdout.endswith("\n") else "\n", flush=True)
+
+    link_libs = [
+        "-lruntime_camodel",
+        "-lnpu_drv",
+        "-lascendcl",
+    ]
+    if os.path.exists(f"{lib64}/libascendc_runtime.a") or os.path.exists(f"{lib64}/libascendc_runtime.so"):
+        link_libs.append("-lascendc_runtime")
+    link_libs.extend([
+        "-ltiling_api",
+        "-lregister",
+        "-lplatform",
+        "-lerror_manager",
+        "-lprofapi",
+        "-lge_common_base",
+        "-lascendalog",
+        "-lmmpa",
+        "-ldl",
+        "-lascend_dump",
+        "-lc_sec",
+        "-pthread",
+    ])
+    link_cmd = [
+        "g++",
+        str(obj_path),
+        "-o",
+        str(bin_path),
+        f"-L{sim_lib}",
+        f"-L{lib64}",
+        "-Wl,--no-as-needed",
+        *link_libs,
+    ]
+    lnk = subprocess.run(link_cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if lnk.returncode != 0:
+        print(lnk.stdout, end="", flush=True)
+        return lnk.returncode
+    if lnk.stdout.strip():
+        print(lnk.stdout, end="" if lnk.stdout.endswith("\n") else "\n", flush=True)
+
+    print(COMPILE_OK_MARKER, flush=True)
+
+    run = subprocess.run(
+        [
+            "msprof",
+            "op",
+            "simulator",
+            f"--application={bin_path}",
+            f"--soc-version={soc}",
+            "--aic-metrics=PipeUtilization,ResourceConflictRatio",
+            "--core-id=0",
+            f"--output={msprof_dir}",
+        ],
+        cwd=str(run_dir),
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        timeout=45,
+    )
+    return emit_msprof_results(msprof_dir, soc, run.stdout or "", run.returncode)
+
+
 def run_cann_sim(src_path: Path, env: dict[str, str], soc: str) -> int:
     source = src_path.read_text(encoding="utf-8")
+    # Default route: official single-file .asc (supports <<<>>>, __vector__/__cube__/__mix__).
+    # Only use the split ascendc.cmake route when legacy dual-mode ACLRT_LAUNCH_KERNEL headers are present.
+    if "aclrtlaunch_" not in source:
+        return run_cann_sim_asc(source, env, soc)
+
     try:
         kernel_cpp, main_cpp = split_host_and_kernel(source)
     except ValueError as exc:
@@ -514,7 +725,7 @@ target_link_libraries(lab_sim PRIVATE
         text=True,
     )
     if cfg.returncode != 0:
-        print(cfg.stdout, end="", flush=True)
+        print(filter_cmake_build_output(cfg.stdout), end="", flush=True)
         return cfg.returncode
 
     bld = subprocess.run(
@@ -524,8 +735,8 @@ target_link_libraries(lab_sim PRIVATE
         stderr=subprocess.STDOUT,
         text=True,
     )
-    print(cfg.stdout + bld.stdout, end="", flush=True)
     if bld.returncode != 0:
+        print(filter_cmake_build_output(bld.stdout), end="", flush=True)
         return bld.returncode
 
     print(COMPILE_OK_MARKER, flush=True)
@@ -548,27 +759,7 @@ target_link_libraries(lab_sim PRIVATE
         text=True,
         timeout=45,
     )
-
-    user_lines, meta = filter_msprof_output(run.stdout or "")
-    trace, hotspots = parse_msprof_trace(msprof_dir, soc, run.returncode, meta)
-
-    for line in user_lines:
-        print(line, flush=True)
-    if meta.get("core_summary") or meta.get("total_tick") or meta.get("model_run_time"):
-        print("\n=== msprof op simulator 摘要 ===", flush=True)
-        if meta.get("core_summary"):
-            print(f"Core 耗时(duration / running us): {meta['core_summary']}", flush=True)
-        if meta.get("total_tick"):
-            print(f"Total tick: {meta['total_tick']}", flush=True)
-        if meta.get("model_run_time"):
-            print(f"camodel 仿真墙钟耗时: {meta['model_run_time']}", flush=True)
-    if hotspots:
-        print("Top 5 热点指令（来自 core*_instr_exe.csv）:", flush=True)
-        for h in hotspots:
-            print(h, flush=True)
-
-    emit_trace(trace)
-    return run.returncode
+    return emit_msprof_results(msprof_dir, soc, run.stdout or "", run.returncode)
 
 
 def main() -> int:
